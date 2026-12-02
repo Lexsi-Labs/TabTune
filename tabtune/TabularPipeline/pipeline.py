@@ -1058,15 +1058,21 @@ class TabularPipeline:
 
             
 
+            # TabPFN v2.6 / v3 regressors are fitted on the processed frame,
+            # because predict() and predict_quantiles() send them
+            # ``processor.transform(X)``. Fitting on the raw ``X`` meant
+            # TabPFNPreprocessor's ordinal encoding (string columns, and numeric
+            # columns with <= 30 distinct values) was applied at predict time
+            # only, and it also skipped context sampling.
             if isinstance(self.model, TabPFNv26RegressorWrapper):
                 if self.tuning_strategy == "inference":
-                    logger.info(f"[Pipeline] Fitting {self.model_name} regressor in inference mode")
-                    self.model.fit(X, y)
+                    logger.info(f"[Pipeline] Fitting {self.model_name} regressor in inference mode (processed data)")
+                    self.model.fit(X_to_tune, y_to_tune)
                 elif self.tuning_strategy == "finetune":
-                    logger.info(f"[Pipeline] Fine-tuning {self.model_name} regressor (-> TuningManager)")
+                    logger.info(f"[Pipeline] Fine-tuning {self.model_name} regressor (processed data -> TuningManager)")
                     self.model = self.tuner.tune(
                         self.model,
-                        X, y,
+                        X_to_tune, y_to_tune,
                         strategy="finetune",
                         params=self.tuning_params,
                         processor=None,
@@ -1079,13 +1085,13 @@ class TabularPipeline:
 
             if isinstance(self.model, TabPFNv3RegressorWrapper):
                 if self.tuning_strategy == "inference":
-                    logger.info(f"[Pipeline] Fitting {self.model_name} regressor in inference mode")
-                    self.model.fit(X, y)
+                    logger.info(f"[Pipeline] Fitting {self.model_name} regressor in inference mode (processed data)")
+                    self.model.fit(X_to_tune, y_to_tune)
                 elif self.tuning_strategy == "finetune":
-                    logger.info(f"[Pipeline] Fine-tuning {self.model_name} regressor (-> TuningManager)")
+                    logger.info(f"[Pipeline] Fine-tuning {self.model_name} regressor (processed data -> TuningManager)")
                     self.model = self.tuner.tune(
                         self.model,
-                        X, y,
+                        X_to_tune, y_to_tune,
                         strategy="finetune",
                         params=self.tuning_params,
                         processor=None,
@@ -1653,7 +1659,9 @@ class TabularPipeline:
         if isinstance(self.model, TabPFNRegressorWrapper):
             mean_pred = self.predict(X)
             quantiles = [lower_quantile, upper_quantile]
-            quantile_preds = self.model.predict(X, output_type="quantiles", quantiles=quantiles)
+            # Same features the model was fitted on (and that predict() uses).
+            X_processed = self.processor.transform(X)
+            quantile_preds = self.model.predict(X_processed, output_type="quantiles", quantiles=quantiles)
             lower = quantile_preds[0]
             upper = quantile_preds[1]
             
