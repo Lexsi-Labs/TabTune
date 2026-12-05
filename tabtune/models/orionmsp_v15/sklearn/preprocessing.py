@@ -25,52 +25,31 @@ from sklearn.utils.validation import check_is_fitted
 # scikit-learn renamed force_all_finite -> ensure_all_finite in 1.6 and removed
 # the old name in 1.8, on both check_array and check_X_y. The shim accepts
 # either spelling. check_X_y must go through it too: this module's
-# _validate_data backport (installed once sklearn drops BaseEstimator._validate_data,
-# which 1.8 did) calls check_X_y(..., force_all_finite="allow-nan").
+# _validate_data backport below calls check_X_y(..., force_all_finite="allow-nan").
 from ...._internal.sklearn_compat import check_array, check_X_y
 
 # -----------------------------------------------------------------------------
 # sklearn compatibility shim:
-# BaseEstimator._validate_data is missing on very old scikit-learn and was
-# removed again in 1.8. Install a small backport so fit/transform keep working.
+# This module validates with its own backport on every scikit-learn version,
+# because the estimators here must accept NaN. BaseEstimator._validate_data
+# (present up to 1.6) rejects NaN unless told otherwise, and it was removed in
+# 1.7. The backport is also installed on BaseEstimator where that is missing.
 # Validators go through tabtune._internal.sklearn_compat so force_all_finite
 # still works after that argument was removed.
 # -----------------------------------------------------------------------------
-if not hasattr(BaseEstimator, "_validate_data"):
-    def _validate_data(self, X, y=None, reset=True, **kwargs):
-        """
-        Backport of sklearn BaseEstimator._validate_data using sklearn validators.
+def _validate_data(self, X, y=None, reset=True, **kwargs):
+    """
+    Backport of sklearn BaseEstimator._validate_data that allows NaN in X.
 
-        Supports the subset of parameters used in this codebase:
-          - reset: bool
-          - copy: bool
-        """
-        copy = bool(kwargs.get("copy", False))
+    Supports the subset of parameters used in this codebase:
+      - reset: bool
+      - copy: bool
+    """
+    copy = bool(kwargs.get("copy", False))
 
-        if y is None:
-            Xc = check_array(
-                X,
-                accept_sparse=False,
-                ensure_2d=True,
-                dtype=None,
-                force_all_finite="allow-nan",
-            )
-            if copy:
-                Xc = Xc.copy()
-
-            if reset:
-                self.n_features_in_ = Xc.shape[1]
-            else:
-                if hasattr(self, "n_features_in_") and Xc.shape[1] != self.n_features_in_:
-                    raise ValueError(
-                        f"X has {Xc.shape[1]} features, but {self.__class__.__name__} "
-                        f"is expecting {self.n_features_in_} features."
-                    )
-            return Xc
-
-        Xc, yc = check_X_y(
+    if y is None:
+        Xc = check_array(
             X,
-            y,
             accept_sparse=False,
             ensure_2d=True,
             dtype=None,
@@ -87,8 +66,31 @@ if not hasattr(BaseEstimator, "_validate_data"):
                     f"X has {Xc.shape[1]} features, but {self.__class__.__name__} "
                     f"is expecting {self.n_features_in_} features."
                 )
-        return Xc, yc
+        return Xc
 
+    Xc, yc = check_X_y(
+        X,
+        y,
+        accept_sparse=False,
+        ensure_2d=True,
+        dtype=None,
+        force_all_finite="allow-nan",
+    )
+    if copy:
+        Xc = Xc.copy()
+
+    if reset:
+        self.n_features_in_ = Xc.shape[1]
+    else:
+        if hasattr(self, "n_features_in_") and Xc.shape[1] != self.n_features_in_:
+            raise ValueError(
+                f"X has {Xc.shape[1]} features, but {self.__class__.__name__} "
+                f"is expecting {self.n_features_in_} features."
+            )
+    return Xc, yc
+
+
+if not hasattr(BaseEstimator, "_validate_data"):
     BaseEstimator._validate_data = _validate_data
 
 
@@ -252,7 +254,7 @@ class UniqueFeatureFilter(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y=None):
         """Learn which features to keep based on unique value counts."""
-        X = self._validate_data(X)
+        X = _validate_data(self, X)
 
         # If there are very few samples, keep all features
         if X.shape[0] <= self.threshold:
@@ -269,7 +271,7 @@ class UniqueFeatureFilter(TransformerMixin, BaseEstimator):
     def transform(self, X):
         """Filter features according to unique value counts."""
         check_is_fitted(self)
-        X = self._validate_data(X, reset=False)
+        X = _validate_data(self, X, reset=False)
         return X[:, self.features_to_keep_]
 
 
@@ -287,7 +289,7 @@ class OutlierRemover(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y=None):
         """Learn clipping bounds from training data using two-stage Z-score method."""
-        X = self._validate_data(X)
+        X = _validate_data(self, X)
 
         # First stage: Identify outliers using initial statistics
         self.means_ = np.nanmean(X, axis=0)
@@ -325,7 +327,7 @@ class OutlierRemover(TransformerMixin, BaseEstimator):
     def transform(self, X):
         """Clip values based on learned bounds with log-based adjustments."""
         check_is_fitted(self)
-        X = self._validate_data(X, reset=False)
+        X = _validate_data(self, X, reset=False)
         X = np.maximum(-np.log1p(np.abs(X)) + self.lower_bounds_, X)
         X = np.minimum(np.log1p(np.abs(X)) + self.upper_bounds_, X)
 
@@ -342,7 +344,7 @@ class CustomStandardScaler(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y=None):
         """Compute the mean and std to be used for scaling."""
-        X = self._validate_data(X)
+        X = _validate_data(self, X)
 
         self.mean_ = np.mean(X, axis=0)
         self.scale_ = np.std(X, axis=0) + self.epsilon
@@ -352,7 +354,7 @@ class CustomStandardScaler(TransformerMixin, BaseEstimator):
     def transform(self, X):
         """Standardize features by removing the mean and scaling to unit variance."""
         check_is_fitted(self)
-        X = self._validate_data(X, reset=False)
+        X = _validate_data(self, X, reset=False)
 
         X_scaled = (X - self.mean_) / self.scale_
         X_clipped = np.clip(X_scaled, self.clip_min, self.clip_max)
@@ -420,7 +422,7 @@ class PreprocessingPipeline(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y=None):
         """Fit the preprocessing pipeline."""
-        X = self._validate_data(X)
+        X = _validate_data(self, X)
 
         # 1. Apply standard scaling
         self.standard_scaler_ = CustomStandardScaler()
@@ -460,7 +462,7 @@ class PreprocessingPipeline(TransformerMixin, BaseEstimator):
     def transform(self, X):
         """Apply the preprocessing pipeline."""
         check_is_fitted(self)
-        X = self._validate_data(X, reset=False, copy=True)
+        X = _validate_data(self, X, reset=False, copy=True)
         # Standard scaling
         X = self.standard_scaler_.transform(X)
         # Normalization
@@ -577,7 +579,7 @@ class EnsembleGenerator(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y):
         """Create ensemble configurations and fit preprocessing pipelines."""
-        self._validate_data(X, y)
+        _validate_data(self, X, y)
 
         if self.norm_methods is None:
             self.norm_methods_ = ["none", "power"]
@@ -692,7 +694,7 @@ class EnhancedNanHandler(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y=None):
         """Compute feature means for replacing NaNs."""
-        X = self._validate_data(X)
+        X = _validate_data(self, X)
 
         # Ensure float dtype so np.finfo works even when upstream produced ints (e.g., all-categorical datasets)
         X = X.astype(np.float32, copy=False)
@@ -703,7 +705,7 @@ class EnhancedNanHandler(TransformerMixin, BaseEstimator):
     def transform(self, X):
         """Handle NaNs with indicator features."""
         check_is_fitted(self)
-        X = self._validate_data(X, reset=False, copy=True)
+        X = _validate_data(self, X, reset=False, copy=True)
 
         # Ensure float dtype so np.finfo works even when upstream produced ints (e.g., all-categorical datasets)
         X = X.astype(np.float32, copy=False)
@@ -739,7 +741,7 @@ class NormalizeByUsedFeatures(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y=None):
         """Compute number of used (non-constant) features."""
-        X = self._validate_data(X)
+        X = _validate_data(self, X)
         # Count non-constant features
         sel = (X[1:] == X[0]).sum(0) != (X.shape[0] - 1)
         self.number_of_used_features_ = np.clip(sel.sum(), a_min=1, a_max=None)
@@ -748,7 +750,7 @@ class NormalizeByUsedFeatures(TransformerMixin, BaseEstimator):
     def transform(self, X):
         """Normalize by used features."""
         check_is_fitted(self)
-        X = self._validate_data(X, reset=False, copy=True)
+        X = _validate_data(self, X, reset=False, copy=True)
 
         if self.normalize_by_sqrt:
             # Scale to maintain unit variance with appended zeros
@@ -782,7 +784,7 @@ class PreprocessingPipeline(TransformerMixin, BaseEstimator):
 
     def fit(self, X, y=None):
         """Fit the enhanced preprocessing pipeline."""
-        X = self._validate_data(X)
+        X = _validate_data(self, X)
 
         # Remove empty features
         if self.remove_empty_features:
@@ -837,7 +839,7 @@ class PreprocessingPipeline(TransformerMixin, BaseEstimator):
     def transform(self, X):
         """Apply the enhanced preprocessing pipeline."""
         check_is_fitted(self)
-        X = self._validate_data(X, reset=False, copy=True)
+        X = _validate_data(self, X, reset=False, copy=True)
 
         # Apply all transformations in order
         if self.remove_empty_features:

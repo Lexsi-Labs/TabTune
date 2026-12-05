@@ -48,3 +48,9 @@ jobs:
           pytest tests -q -p no:cacheprovider --timeout=300
           -k "not test_model_output_is_bit_identical_with_and_without_row_chunking"
           -m "not gpu and not requires_gpu and not weights and not slow and not integration"
+      # pyproject allows scikit-learn>=1.6 and the colab extra pins 1.6.1, whose own
+      # validation differs from newer releases, so run the validation tests there too.
+      - name: Validation tests on scikit-learn 1.6.1
+        run: |
+          pip install "scikit-learn==1.6.1"
+          pytest tests/test_orionmsp_sklearn_compat.py tests/test_sklearn_compat.py -q -p no:cacheprovider --timeout=300
