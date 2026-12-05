@@ -114,21 +114,17 @@ def test_orion_ensemble_fit_and_transform(data):
     assert ensemble.n_features_in_ == X.shape[1]
 
 
-@pytest.mark.skipif(
-    not hasattr(orion_preprocessing, "_validate_data"),
-    reason="The local validation backport is only installed when sklearn removes _validate_data",
-)
 def test_orion_validation_preserves_nan_copy_and_feature_count(data):
     X, y = data
     X[0, 0] = np.nan
     ensemble = EnsembleGenerator(n_estimators=1)
-    checked_X, checked_y = ensemble._validate_data(X, y, copy=True)
+    checked_X, checked_y = orion_preprocessing._validate_data(ensemble, X, y, copy=True)
     assert np.isnan(checked_X[0, 0])
     assert checked_X is not X
     np.testing.assert_array_equal(checked_y, y)
     assert ensemble.n_features_in_ == X.shape[1]
     with pytest.raises(ValueError, match="expecting 2 features"):
-        ensemble._validate_data(X[:, :1], y, reset=False)
+        orion_preprocessing._validate_data(ensemble, X[:, :1], y, reset=False)
 
 
 @pytest.mark.parametrize("invalid", ["infinity", "length"])
