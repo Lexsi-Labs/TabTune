@@ -107,8 +107,9 @@ def uncertainty_report(
 
     The calibration block needs the label of each probability column. It is
     taken from the calibration split's conformal fit, else from the
-    estimator's own ``classes_``, else from the classes in ``y_test``. If
-    ``y_test`` lacks a class and neither of the others is available, the
+    estimator's own ``classes_``, else from a ``TabularPipeline``'s training
+    labels, else from the classes in ``y_test``. If ``y_test`` lacks a class
+    and none of the others is available, the
     block is NaN and a warning is logged; pass ``X_cal``/``y_cal`` then.
 
     For regression there are no probabilities to score, so the report *requires*
