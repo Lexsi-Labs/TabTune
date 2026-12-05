@@ -601,6 +601,26 @@ def test_uncertainty_report_uses_the_estimators_classes_when_y_test_lacks_one():
         assert without_cal[key] == pytest.approx(with_cal[key])
 
 
+def test_uncertainty_report_uses_a_pipelines_training_label_encoder():
+    """TabularPipeline has no ``classes_``; its columns follow the label encoder (#48)."""
+
+    class _Pipeline:
+        class processor:
+            class custom_preprocessor_:
+                class label_encoder_:
+                    classes_ = np.array([0, 1, 2])
+
+        def predict_proba(self, X):
+            return np.tile([0.7, 0.2, 0.1], (len(X), 1))
+
+    X = np.zeros((30, 2))
+    y_two = np.array([0, 1] * 15)
+    report = uncertainty_report(_Pipeline(), X, y_two)
+    expected = uncertainty_report(_ThreeClassModel(), X, y_two)
+    for key in ("ece", "mce", "brier"):
+        assert report[key] == pytest.approx(expected[key])
+
+
 def test_uncertainty_report_warns_when_columns_cannot_be_matched(caplog):
     class NoClasses:
         def predict_proba(self, X):

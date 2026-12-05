@@ -168,9 +168,13 @@ def uncertainty_report(
         labels = conformal_probe.classes_
     else:
         # A scikit-learn estimator's own ``classes_`` gives the column order in the
-        # label space it was fitted on. TabularPipeline has no ``classes_`` of its
-        # own (its model's can be the encoded space), so it is not used here.
+        # label space it was fitted on. TabularPipeline has none: its columns follow
+        # the training label encoder, as in evaluate() (its model's ``classes_`` can
+        # be the encoded space, so that is not used).
         own = getattr(pipeline, "classes_", None)
+        if own is None:
+            custom = getattr(getattr(pipeline, "processor", None), "custom_preprocessor_", None)
+            own = getattr(getattr(custom, "label_encoder_", None), "classes_", None)
         if own is not None and len(own) == proba.shape[1]:
             labels = np.asarray(own)
         else:
