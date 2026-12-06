@@ -7,7 +7,7 @@ on:
       - "v*"
       - "[0-9]*"
 
-# The jobs authenticate with repository secrets, not GITHUB_TOKEN; keep it read-only.
+# GITHUB_TOKEN only reads the release here; PyPI and Slack use their own secrets.
 permissions:
   contents: read
 
@@ -32,7 +32,7 @@ jobs:
           echo "TAG_NAME=${TAG_NAME}" >> $GITHUB_OUTPUT
           echo "RELEASE_NOTES=${RELEASE_NOTES}" >> $GITHUB_OUTPUT
         env:
-          GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
 
       - name: Install dependencies and run tests
         run: |
