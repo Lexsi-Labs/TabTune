@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tabtune"
-version = "0.2.2"
+version = "0.2.4"
 authors = [
   { name="Aditya Tanna", email="aditya.tanna@lexsi.ai" },
   { name="Pratinav Seth", email="pratinav.seth@lexsi.ai" },
