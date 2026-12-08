@@ -10,7 +10,7 @@ pyzmq>=25.0.0,<28.0.0
 openml>=0.12.0
 category_encoders>=2.0.0
 imbalanced-learn>=0.8.0
-sentence-transformers>=2.0.0,<3.0.0
+sentence-transformers>=2.0.0,<4.0.0
 huggingface_hub>=0.10.0
 safetensors>=0.3.0
 

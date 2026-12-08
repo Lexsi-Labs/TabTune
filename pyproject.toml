@@ -53,7 +53,7 @@ dependencies = [
     "tqdm>=4.60.0",
     "category_encoders>=2.0.0",
     "imbalanced-learn>=0.8.0",
-    "sentence-transformers>=2.0.0,<3.0.0",
+    "sentence-transformers>=2.0.0,<4.0.0",
     "huggingface_hub>=0.10.0",
     "einops>=0.6.0",
     "pydantic>=1.8.0,<3.0.0",
@@ -120,14 +120,14 @@ interactive = [
 colab = [
     "ipython==7.34.0",
     "numpy>=2.0.0",
-    "pandas==2.2.2",
-    "scikit-learn==1.6.1",
+    "pandas==2.3.3",
+    "scikit-learn==1.7.2",
 ]
 strict = [
-    "torch==2.13.0",
-    "transformers==4.56.0",
-    "scikit-learn==1.7.0",
-    "pyzmq==27.0.1",
+    "torch==2.14.1",
+    "transformers==4.57.6",
+    "scikit-learn==1.7.2",
+    "pyzmq==27.3.0",
 ]
 causal = [
     "doubleml>=0.9.0",
