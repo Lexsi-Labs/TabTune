@@ -1328,8 +1328,8 @@ class TabularPipeline:
             X: Features to predict on.
 
         Returns:
-            Array of shape ``(n_samples, n_classes)`` with columns ordered to
-            match :attr:`classes_`.
+            Array of shape ``(n_samples, n_classes)``. The columns follow the
+            fitted classification model's class order.
 
         Raises:
             RuntimeError: If called before :meth:`fit`.
