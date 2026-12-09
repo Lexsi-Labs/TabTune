@@ -7,12 +7,11 @@
 ## Setup
 ```bash
 git clone <your-fork>
-cd TabTune_Internal
+cd TabTune
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-pip install -r requirements-mkdocs.txt
-pip install -e .[dev]
+python -m pip install -r requirements.txt
+python -m pip install -e ".[dev,docs]"
 ```
 
 ## Running docs locally
