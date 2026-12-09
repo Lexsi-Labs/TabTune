@@ -12,7 +12,7 @@
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.6+-red.svg)](https://pytorch.org/)
 [![Documentation](https://img.shields.io/badge/docs-available-green.svg)](https://github.com/Lexsi-Labs/TabTune)
 [![arXiv](https://img.shields.io/badge/arXiv-2511.02802-b31b1b.svg)](https://arxiv.org/abs/2511.02802)
-[![Discord](https://img.shields.io/badge/Discord-%235865F2.svg?&logo=discord&logoColor=white)](https://discord.gg/dSB62Q7A)
+[![Discord](https://img.shields.io/badge/Discord-%235865F2.svg?&logo=discord&logoColor=white)](https://discord.com/invite/dtEDQ2Z3eg)
 
 A Python library for the **inference and fine-tuning** of foundation models on tabular data and, since 0.2.1, on time series.
 
@@ -1317,7 +1317,7 @@ recorded per checkpoint in the registry; `license_mode="commercial"` checks them
 
 ## 📫 Join Community / Contribute
 
-- Issues and discussions are welcomed on the [GitHub issue tracker](https://github.com/Lexsi-Labs/TabTune/issues) and [Discord](https://discord.gg/ckVbEJGW) .
+- Issues and discussions are welcomed on the [GitHub issue tracker](https://github.com/Lexsi-Labs/TabTune/issues) and [Lexsi Labs Discord](https://discord.com/invite/dtEDQ2Z3eg).
 - Please see the **Contributing** section for contribution standards, code reviews, and documentation tips.
 
 ---
