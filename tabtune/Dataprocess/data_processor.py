@@ -91,6 +91,7 @@ class DataProcessor(BaseEstimator, TransformerMixin):
         imputation_strategy: str | None = None,
         categorical_encoding: str | None = None,
         scaling_strategy: str | None = None,
+        target_scaling_strategy: str | None = None,
         resampling_strategy: str | None = None,
         feature_selection_strategy: str | None = None,
         feature_selection_k: int = 10,
@@ -111,6 +112,10 @@ class DataProcessor(BaseEstimator, TransformerMixin):
                 model-aware preprocessor.
             scaling_strategy: ``'standard'``, ``'minmax'``, ``'robust'``,
                 ``'power_transform'`` or ``'none'``.
+            target_scaling_strategy: Regression target scaling strategy
+                (``'standard'``, ``'minmax'``, ``'robust'``,
+                ``'power_transform'`` or ``'none'``). ``None`` selects the
+                model-specific default.
             resampling_strategy: ``'smote'``, ``'random_over'``,
                 ``'random_under'``, ``'tomek'``, ``'kmeans'`` or ``'knn'``.
                 Classification only; applied by :meth:`fit_resample`.
@@ -135,6 +140,7 @@ class DataProcessor(BaseEstimator, TransformerMixin):
         self.imputation_strategy = imputation_strategy
         self.categorical_encoding = categorical_encoding
         self.scaling_strategy = scaling_strategy
+        self.target_scaling_strategy = target_scaling_strategy
         self.resampling_strategy = resampling_strategy
         self.feature_selection_strategy = feature_selection_strategy
         self.feature_selection_k = feature_selection_k
@@ -286,8 +292,13 @@ class DataProcessor(BaseEstimator, TransformerMixin):
     def _get_regression_processor(self):
         """Factory method to return the correct regression processor instance.
         """
-        # Get target_scaling from model_params, but use model-specific defaults if not specified
-        target_scaling = self.model_params.get('target_scaling', None)
+        # Explicit target_scaling_strategy wins over model_params['target_scaling'],
+        # with model-specific defaults used when neither is supplied.
+        target_scaling = (
+            self.target_scaling_strategy
+            if self.target_scaling_strategy is not None
+            else self.model_params.get('target_scaling', None)
+        )
         
         if self.model_name == 'TabPFN':
             # TabPFN handles normalization internally, default to 'none'
@@ -359,6 +370,11 @@ class DataProcessor(BaseEstimator, TransformerMixin):
                 target_scaling = 'none'
             return RegressionDataProcessor(target_scaling_strategy=target_scaling)
         elif self.model_name == 'Causilo':
+            if target_scaling is None:
+                target_scaling = 'none'
+            return RegressionDataProcessor(target_scaling_strategy=target_scaling)
+        elif self.model_name in ('TabAbax', 'TabICLv2'):
+            # Standardises the target itself and predicts in the original space.
             if target_scaling is None:
                 target_scaling = 'none'
             return RegressionDataProcessor(target_scaling_strategy=target_scaling)
@@ -479,7 +495,16 @@ class DataProcessor(BaseEstimator, TransformerMixin):
                 X_transformed = self._apply_standard_transforms(X_transformed)
             if self.model_name == 'TabPFN':
                 return self.custom_preprocessor_.transform(X_transformed)
-            return self.custom_preprocessor_.transform(X_transformed, y)
+            result = self.custom_preprocessor_.transform(X_transformed, y)
+            if (
+                y is not None
+                and self.task_type == 'regression'
+                and self.regression_processor_ is not None
+                and isinstance(result, tuple)
+                and len(result) == 2
+            ):
+                return result[0], self.regression_processor_.transform(result[1])
+            return result
 
         X_transformed = self._apply_standard_transforms(X_transformed)
 
