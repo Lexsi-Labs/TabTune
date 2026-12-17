@@ -231,7 +231,7 @@ class TabularPipeline:
         self.task_type = task_type
         self.tuning_strategy = tuning_strategy
         self.tuning_params = tuning_params or {}
-        self.model_params = model_params or {}
+        self.model_params = dict(model_params) if model_params else {}
         self.processor_params = processor_params or {}
         
         self.model = None 
@@ -287,11 +287,21 @@ class TabularPipeline:
             context='processor_params',
         )
 
+        if (
+            proc_params.get('target_scaling_strategy') is None
+            and 'target_scaling' in self.model_params
+        ):
+            proc_params['target_scaling_strategy'] = self.model_params['target_scaling']
+
         # Pass task_type to DataProcessor
         proc_params['task_type'] = self.task_type
         self.processor = DataProcessor(model_name=self.model_name, **proc_params)
 
         self.tuner = TuningManager()
+
+        # DataProcessor consumes target_scaling; keep it out of model constructors.
+        _has_target_scaling = 'target_scaling' in self.model_params
+        _saved_target_scaling = self.model_params.pop('target_scaling', None)
 
         self.tuning_config = TuningConfig.from_dict(
             self.tuning_params, context='tuning_params'
@@ -673,6 +683,9 @@ class TabularPipeline:
             except Exception as e:
                 logger.error(f"[Pipeline] Failed to load checkpoint: {e}")
             
+        if _has_target_scaling:
+            self.model_params['target_scaling'] = _saved_target_scaling
+
         self._is_fitted = False
         self.X_train_processed_ = None
         self.y_train_processed_ = None
@@ -1004,7 +1017,10 @@ class TabularPipeline:
                 X_to_tune, y_to_tune = processed
             else:
                 X_to_tune = processed
-                y_to_tune = y_fit
+                if getattr(self.processor, 'regression_processor_', None) is not None:
+                    y_to_tune = self.processor.regression_processor_.transform(y_fit)
+                else:
+                    y_to_tune = y_fit
  
             self.X_train_processed_, self.y_train_processed_ = X_to_tune, y_to_tune
 
@@ -1126,6 +1142,26 @@ class TabularPipeline:
                     return self
             
                 raise ValueError(f"Unsupported tuning_strategy for TabPFN regression: {self.tuning_strategy}")
+
+            logger.info("[Pipeline] Handing off to Tuning Manager")
+            if self.tuning_strategy == "peft":
+                logger.info("[Pipeline] PEFT MODE: Attempting Parameter-Efficient Fine-Tuning")
+                logger.info("[Pipeline] NOTE: PEFT may have compatibility limitations with tabular models")
+                logger.info("[Pipeline] FALLBACK: Base fine-tuning will be used if PEFT fails")
+
+            self.model = self.tuner.tune(
+                self.model,
+                X_to_tune,
+                y_to_tune,
+                strategy=self.tuning_strategy,
+                params=self.tuning_params,
+                processor=self.processor,
+            )
+            self._is_fitted = True
+            logger.debug("[Pipeline] Fit process complete")
+            if self.tuning_strategy == "peft":
+                self._log_peft_summary()
+            return self
 
 
         
@@ -1294,12 +1330,16 @@ class TabularPipeline:
         self._is_fitted = True
         logger.debug("[Pipeline] Fit process complete")
         if self.tuning_strategy == "peft":
-            logger.info("[Pipeline] PEFT STATUS SUMMARY")
-            logger.info("[Pipeline] LoRA adapters were applied to the model")
-            logger.warning("[Pipeline] Note: PEFT compatibility with tabular models is experimental")
-            logger.info("[Pipeline] If you encounter issues, try inference strategy for full compatibility")
-            logger.info("[Pipeline] See documentation for more details on PEFT limitations")
+            self._log_peft_summary()
         return self
+
+    @staticmethod
+    def _log_peft_summary() -> None:
+        logger.info("[Pipeline] PEFT STATUS SUMMARY")
+        logger.info("[Pipeline] LoRA adapters were applied to the model")
+        logger.warning("[Pipeline] Note: PEFT compatibility with tabular models is experimental")
+        logger.info("[Pipeline] If you encounter issues, try inference strategy for full compatibility")
+        logger.info("[Pipeline] See documentation for more details on PEFT limitations")
 
     @logged_operation()
     def predict(self, X: pd.DataFrame) -> np.ndarray:
@@ -1414,6 +1454,18 @@ class TabularPipeline:
             method=method,
         )
 
+    def _inverse_transform_regression_target(self, values):
+        """Map scaled regression predictions back to the original target scale."""
+        reg_proc = getattr(self.processor, "regression_processor_", None)
+        if reg_proc is None or getattr(reg_proc, "target_scaling_strategy", "none") == "none":
+            return values
+        arr = np.asarray(values)
+        shape = arr.shape
+        inverted = np.asarray(reg_proc.inverse_transform(arr.ravel()))
+        if shape != inverted.shape:
+            inverted = inverted.reshape(shape)
+        return inverted
+
     def _predict_uncached(self, X: pd.DataFrame) -> np.ndarray:
         if not self._is_fitted:
             raise RuntimeError("You must call fit() on the pipeline before calling predict().")
@@ -1423,12 +1475,10 @@ class TabularPipeline:
         if self.task_type == 'regression':
             if isinstance(self.model, (ConTextTabRegressorWrapper, LimixRegressorWrapper, TabICLv2Regressor, TabFMRegressorWrapper, XRFMRegressorWrapper, ILTMRegressorWrapper, EXAONETabularRegressorWrapper)):
                 predictions = self.model.predict(X)
-                return predictions
             else:
                 X_processed = self.processor.transform(X)
-                return self.model.predict(X_processed)
-                
-            raise ValueError(f"Unsupported regression model: {self.model_name}")
+                predictions = self.model.predict(X_processed)
+            return self._inverse_transform_regression_target(predictions)
 
         if hasattr(self.model, 'model') and isinstance(self.model.model, torch.nn.Module):
             self.model.model.eval()
@@ -1616,11 +1666,17 @@ class TabularPipeline:
         if isinstance(self.model, tabpfn_family):
             X_processed = self.processor.transform(X)
             predictions = self.model.predict(X_processed, output_type="quantiles", quantiles=quantiles)
-            result = {q: np.asarray(pred) for q, pred in zip(quantiles, predictions)}
+            result = {
+                q: self._inverse_transform_regression_target(np.asarray(pred))
+                for q, pred in zip(quantiles, predictions)
+            }
         elif isinstance(self.model, TabICLv2Regressor):
             predictions = np.asarray(self.model.predict(X, output_type="quantiles", alphas=quantiles))
             predictions = predictions.reshape(len(X), len(quantiles))
-            result = {q: predictions[:, j] for j, q in enumerate(quantiles)}
+            result = {
+                q: self._inverse_transform_regression_target(predictions[:, j])
+                for j, q in enumerate(quantiles)
+            }
         else:
             raise NotImplementedError(
                 f"Quantile prediction is not yet supported for {self.model_name}. "
@@ -1662,8 +1718,8 @@ class TabularPipeline:
             # Same features the model was fitted on (and that predict() uses).
             X_processed = self.processor.transform(X)
             quantile_preds = self.model.predict(X_processed, output_type="quantiles", quantiles=quantiles)
-            lower = quantile_preds[0]
-            upper = quantile_preds[1]
+            lower = self._inverse_transform_regression_target(quantile_preds[0])
+            upper = self._inverse_transform_regression_target(quantile_preds[1])
             
             result = {
                 'mean': mean_pred,

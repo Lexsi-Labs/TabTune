@@ -248,6 +248,9 @@ class ProcessorConfig(_Base):
     imputation_strategy: Literal["mean", "median", "most_frequent", "iterative", "knn", "none"] | None = None
     categorical_encoding: str | None = None
     scaling_strategy: Literal["standard", "minmax", "robust", "power_transform", "none"] | None = None
+    target_scaling_strategy: Literal[
+        "standard", "minmax", "robust", "power_transform", "none"
+    ] | None = None
     resampling_strategy: Literal[
         "smote", "random_over", "random_under", "tomek", "kmeans", "knn", "none"
     ] | None = None
