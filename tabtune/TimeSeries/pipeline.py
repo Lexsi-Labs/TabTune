@@ -54,7 +54,6 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["TimeSeriesPipeline"]
 
-_SUPPORTED_TASKS = ("forecasting", "anomaly_detection", "imputation", "embedding")
 _SUPPORTED_STRATEGIES = ("inference", "finetune", "peft")
 
 _INFERENCE_TUNING_KEYS = ("device", "seed")

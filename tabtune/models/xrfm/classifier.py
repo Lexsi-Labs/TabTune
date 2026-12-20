@@ -54,10 +54,6 @@ _ENGINE_KWARGS = {
     "max_leaf_count_in_ensemble", "temp_tuning_space",
 }
 
-# Keys of the per-leaf RFM 'model' config exposed as first-class wrapper args.
-_RFM_MODEL_KEYS = ("kernel", "bandwidth", "exponent", "diag", "bandwidth_mode")
-_RFM_FIT_KEYS = ("reg", "iters")
-
 
 class XRFMClassifier(ClassifierMixin, BaseEstimator):
     """xRFM (Recursive Feature Machine) tabular classifier with the TabTune contract."""
