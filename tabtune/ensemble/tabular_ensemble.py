@@ -57,6 +57,7 @@ from .strategies import (
     StackingEnsemble,
     TemperatureScaledBlending,
     WeightedAveraging,
+    STRATEGY_MAP,
     get_strategy,
     _probas_to_preds,
     _to_numpy,
@@ -100,8 +101,11 @@ class TabularEnsemble:
         ``"classification"`` or ``"regression"``.
 
     metric : str or None
-        Metric for weight optimisation. If omitted or ``None``, defaults to
-        ``"accuracy"`` for classification and ``"r2"`` for regression.
+        Metric for weight optimisation (``"greedy_selection"``,
+        ``"weighted_averaging"`` and the final GES of ``"cascade_stacking"``).
+        If omitted or ``None``, defaults to ``"accuracy"`` for classification
+        and ``"r2"`` for regression. ``"log_loss"`` is recommended when the
+        ensemble's probabilities matter.
 
         * Classification: ``"accuracy"``, ``"log_loss"``, ``"f1_score"``
         * Regression: ``"mse"``, ``"rmse"``, ``"r2"``, ``"mae"``
@@ -116,7 +120,7 @@ class TabularEnsemble:
 
     meta_learner : str
         For ``"stacking"``: ``"lr"`` (logistic / ridge), ``"gbdt"``,
-        or ``"mlp"``.
+        ``"mlp"``, or ``"simplex"`` (experimental).
 
     greedy_ensemble_size : int
         For ``"greedy_selection"`` / final GES in ``"cascade_stacking"``:
@@ -139,6 +143,17 @@ class TabularEnsemble:
         For ``"weighted_averaging"``: one of ``"uniform"``,
         ``"performance"`` (default), or ``"inverse_error"``.
 
+    strategy_params : dict or None
+        Extra keyword arguments for the strategy constructor of
+        ``"weighted_averaging"``, ``"greedy_selection"``, ``"stacking"`` and
+        ``"temperature_scaled"`` (e.g. ``{"mode": "pool_then_calibrate"}``
+        for ``"temperature_scaled"``, ``{"pooling": "geometric"}`` with
+        ``weight_scheme="uniform"``). Raises ``ValueError`` for
+        ``"cascade_stacking"`` / ``"random_init"`` (they take no strategy
+        parameters), for keys the strategy does not accept, and for keys set
+        through a ``TabularEnsemble`` argument (``task_type``, ``metric``,
+        ``weight_scheme``, ``meta_learner``, ``ensemble_size``).
+
     verbose : bool
         Print progress and model-level metrics.
 
@@ -151,7 +166,11 @@ class TabularEnsemble:
     individual_scores_ : dict[str, float]
         Validation score for each individual model.
     ensemble_score_ : float or None
-        Ensemble validation score.
+        Ensemble accuracy (classification) or r2 (regression) on the
+        validation rows. The strategy was fitted on those same rows, so this
+        is an in-sample score: it is optimistic and not comparable with the
+        members' ``individual_scores_``. Use a separate test set (for
+        example :meth:`evaluate`) to compare.
     fit_times_ : dict[str, float]
         Wall-clock fitting time per model (seconds).
     """
@@ -172,6 +191,7 @@ class TabularEnsemble:
         base_seed: int = 42,
         weight_scheme: str = "performance",
         verbose: bool = True,
+        strategy_params: Optional[Dict[str, Any]] = None,
     ) -> None:
         valid_strategies = (
             "weighted_averaging", "greedy_selection", "stacking",
@@ -213,6 +233,8 @@ class TabularEnsemble:
         self.base_seed = base_seed
         self.weight_scheme = weight_scheme
         self.verbose = verbose
+        self.strategy_params = dict(strategy_params or {})
+        self._check_strategy_params()
         self.pipelines_: Dict[str, Any] = {}
         self.strategy_: Any = None
         self.individual_scores_: Dict[str, float] = {}
@@ -221,6 +243,42 @@ class TabularEnsemble:
         self._is_fitted: bool = False
         self._n_classes: Optional[int] = None
         self._y_le_: Optional[Any] = None
+
+    #: Constructor arguments ``TabularEnsemble`` derives itself, per strategy.
+    _DERIVED_STRATEGY_ARGS = {
+        "weighted_averaging": ("task_type", "weight_scheme"),
+        "greedy_selection": ("task_type", "ensemble_size", "metric"),
+        "stacking": ("task_type", "meta_learner"),
+        "temperature_scaled": ("task_type",),
+    }
+
+    def _check_strategy_params(self) -> None:
+        """Refuse ``strategy_params`` that would be ignored or would clash."""
+        import inspect
+
+        params = self.strategy_params
+        if not params:
+            return
+        if self.ensemble_strategy not in self._DERIVED_STRATEGY_ARGS:
+            raise ValueError(
+                f"strategy_params is not used by ensemble_strategy="
+                f"'{self.ensemble_strategy}'; got {sorted(params)}."
+            )
+        derived = self._DERIVED_STRATEGY_ARGS[self.ensemble_strategy]
+        clash = sorted(k for k in params if k in derived or k == "metric")
+        if clash:
+            raise ValueError(
+                f"strategy_params keys {clash} are set through TabularEnsemble "
+                "arguments; pass them there instead."
+            )
+        cls = STRATEGY_MAP[self.ensemble_strategy]
+        accepted = set(inspect.signature(cls.__init__).parameters) - {"self"}
+        unknown = sorted(set(params) - accepted)
+        if unknown:
+            raise ValueError(
+                f"strategy_params keys {unknown} are not accepted by "
+                f"{cls.__name__}; accepted: {sorted(accepted - set(derived))}."
+            )
 
     def _get_pipeline_id(self, config: Dict[str, Any]) -> str:
         """Generate a unique, human-readable ID for a model configuration."""
@@ -335,7 +393,9 @@ class TabularEnsemble:
         if is_tabtune:
             if self.task_type == "classification":
                 try:
-                    return np.asarray(pipeline.predict_proba(X))
+                    return self._align_proba(
+                        pipeline.predict_proba(X), self._member_labels(pipeline)
+                    )
                 except Exception:
                     preds = np.asarray(pipeline.predict(X))
                     # One-hot encode as fallback
@@ -351,7 +411,9 @@ class TabularEnsemble:
             # Sklearn model
             X_arr = X.values if hasattr(X, "values") else X
             if self.task_type == "classification" and hasattr(pipeline, "predict_proba"):
-                return np.asarray(pipeline.predict_proba(X_arr))
+                return self._align_proba(
+                    pipeline.predict_proba(X_arr), getattr(pipeline, "classes_", None)
+                )
             else:
                 return np.asarray(pipeline.predict(X_arr))
 
@@ -395,13 +457,55 @@ class TabularEnsemble:
         output: np.ndarray,
         y: np.ndarray,
     ) -> float:
-        """Compute validation score for a single model output."""
+        """Validation score of one model output: accuracy (classification)
+        or r2 (regression), whatever ``metric`` drives the strategy."""
         if self.task_type == "classification" and output.ndim == 2:
             preds = _probas_to_preds(output)
             return float(accuracy_score(y, preds))
         elif self.task_type == "regression":
             return float(r2_score(y, output))
         return 0.0
+
+    def _score_ensemble(self, outputs: Any, y: np.ndarray) -> float:
+        """Validation accuracy / r2 of the fitted strategy (in-sample)."""
+        preds = self.strategy_.predict(outputs)
+        if self.task_type == "classification":
+            return float(accuracy_score(y, preds))
+        return float(r2_score(y, preds))
+
+    def _align_proba(self, probas: np.ndarray, member_labels: Any) -> np.ndarray:
+        """Put a member's probability columns in the ensemble's class order.
+
+        A member fitted on data that lacks some classes returns fewer
+        columns; they are scattered into the ensemble's ``K`` columns
+        (missing classes get probability 0).
+        """
+        probas = np.asarray(probas, dtype=float)
+        if self._y_le_ is None or probas.ndim != 2:
+            return probas
+        K = len(self._y_le_.classes_)
+        if probas.shape[1] == K or member_labels is None:
+            return probas
+        member_labels = list(member_labels)
+        if len(member_labels) != probas.shape[1]:
+            return probas
+        out = np.zeros((probas.shape[0], K))
+        cols = self._y_le_.transform(np.asarray(member_labels))
+        out[:, cols] = probas
+        return out
+
+    @staticmethod
+    def _member_labels(pipeline: Any) -> Any:
+        """Class labels of a member's probability columns, if it exposes them."""
+        getter = getattr(pipeline, "_get_model_class_labels", None)
+        if callable(getter):
+            try:
+                labels = getter()
+            except Exception:
+                labels = None
+            if labels is not None:
+                return labels
+        return getattr(pipeline, "classes_", None)
 
 
     def fit(
@@ -470,6 +574,7 @@ class TabularEnsemble:
     ) -> "TabularEnsemble":
         """Fit workflow for non-cascade, non-deep-ensemble strategies."""
         # --- Split data ---
+        carved_holdout = X_val is None
         if X_val is None:
             stratify = y_train if self.task_type == "classification" else None
             X_fit, X_val, y_fit, y_val = train_test_split(
@@ -572,6 +677,7 @@ class TabularEnsemble:
         elif self.ensemble_strategy == "stacking":
             strategy_kwargs["meta_learner"] = self.meta_learner
         # temperature_scaled needs no extra kwargs
+        strategy_kwargs.update(self.strategy_params)
 
         self.strategy_ = get_strategy(self.ensemble_strategy, **strategy_kwargs)
 
@@ -583,13 +689,10 @@ class TabularEnsemble:
         else:
             self.strategy_.fit(model_val_outputs, y_val_np)
 
-        # Ensemble validation score
+        # Ensemble validation score (in-sample: the strategy was fitted on
+        # these rows, so it is optimistic relative to the members' scores).
         try:
-            ensemble_preds = self.strategy_.predict(model_val_outputs)
-            if self.task_type == "classification":
-                self.ensemble_score_ = float(accuracy_score(y_val_np, ensemble_preds))
-            else:
-                self.ensemble_score_ = float(r2_score(y_val_np, ensemble_preds))
+            self.ensemble_score_ = self._score_ensemble(model_val_outputs, y_val_np)
         except Exception as exc:
             logger.warning("[Ensemble] Could not score ensemble on val: %s", exc)
             self.ensemble_score_ = None
@@ -597,7 +700,9 @@ class TabularEnsemble:
         self._log_fit_summary()
 
         # --- Step 4: Refit on full training data (if holdout was used) ---
-        if X_val is not None and id(X_val) != id(X_train):
+        # With an explicit validation set the members were already fitted on
+        # all of X_train; refitting them would only repeat that work.
+        if carved_holdout:
             self._refit_on_full_data(X_train, y_train)
 
         self._is_fitted = True
@@ -697,6 +802,20 @@ class TabularEnsemble:
 
             all_level_val_outputs.append(val_outputs)
 
+            # Keep the OOF columns only for members that also produced
+            # validation outputs: a member that failed its full-train fit
+            # used to leave zero OOF columns on the training side while its
+            # column was dropped on the validation side (shape mismatch at
+            # the next level).
+            width = n_classes
+            keep_cols = [
+                c
+                for k, cfg in enumerate(self.models)
+                if self._get_pipeline_id(cfg) in val_outputs
+                for c in range(k * width, (k + 1) * width)
+            ]
+            oof_mat = oof_mat[:, keep_cols]
+
             if val_outputs:
                 val_pred_parts = [val_outputs[self._get_pipeline_id(c)]
                                   for c in self.models
@@ -717,6 +836,7 @@ class TabularEnsemble:
             n_folds=self.cv_folds,
             ges_size=self.greedy_ensemble_size,
             task_type=self.task_type,
+            metric=self.metric,
         )
         self.strategy_.fit(
             all_level_val_outputs, y_val_np,
@@ -728,11 +848,7 @@ class TabularEnsemble:
             for level_idx, level_out in enumerate(all_level_val_outputs):
                 for name, arr in level_out.items():
                     flat_outputs[f"L{level_idx+1}_{name}"] = arr
-            ensemble_preds = self.strategy_.predict(flat_outputs)
-            if self.task_type == "classification":
-                self.ensemble_score_ = float(accuracy_score(y_val_np, ensemble_preds))
-            else:
-                self.ensemble_score_ = float(r2_score(y_val_np, ensemble_preds))
+            self.ensemble_score_ = self._score_ensemble(flat_outputs, y_val_np)
         except Exception as exc:
             logger.warning("[Cascade] Could not score ensemble: %s", exc)
             self.ensemble_score_ = None
@@ -854,6 +970,11 @@ class TabularEnsemble:
                     cfg_copy["tuning_params"] = tp
 
                     pipe = self._build_pipeline(cfg_copy)
+                    # ``tuning_params["seed"]`` only seeds training; in
+                    # inference mode the model's own random_state decides
+                    # its internal shuffles, so set it too (otherwise every
+                    # "seed" is the same model).
+                    self._set_member_seed(pipe, int(seed))
                     pipe.fit(X_fit, y_fit)
                     elapsed = time.time() - t0
 
@@ -873,6 +994,12 @@ class TabularEnsemble:
 
 
         for pid, outputs in val_per_seed.items():
+            if len(outputs) > 1 and all(np.array_equal(outputs[0], o) for o in outputs[1:]):
+                logger.warning(
+                    "[DeepEnsemble] %s: all %d seeds gave identical validation outputs; "
+                    "the model ignores the seed here (e.g. TabICLv2 with n_estimators=1), "
+                    "so random_init only multiplies its cost.", pid, len(outputs),
+                )
             if outputs:
                 avg = np.stack(outputs, axis=0).mean(axis=0)
                 self.individual_scores_[pid] = self._score_individual(avg, y_val_np)
@@ -887,17 +1014,24 @@ class TabularEnsemble:
 
         # Ensemble validation score
         try:
-            ensemble_preds = self.strategy_.predict(val_per_seed)
-            if self.task_type == "classification":
-                self.ensemble_score_ = float(accuracy_score(y_val_np, ensemble_preds))
-            else:
-                self.ensemble_score_ = float(r2_score(y_val_np, ensemble_preds))
+            self.ensemble_score_ = self._score_ensemble(val_per_seed, y_val_np)
         except Exception as exc:
             logger.warning("[DeepEnsemble] Could not score ensemble: %s", exc)
 
         self._log_fit_summary()
         self._is_fitted = True
         return self
+
+    @staticmethod
+    def _set_member_seed(pipeline: Any, seed: int) -> None:
+        """Set ``random_state`` on a member (or its wrapped model) if it has one."""
+        for obj in (getattr(pipeline, "model", None), pipeline):
+            if obj is not None and hasattr(obj, "random_state"):
+                try:
+                    obj.random_state = seed
+                    return
+                except Exception:
+                    continue
 
     def _refit_on_full_data(
         self,
@@ -1217,8 +1351,9 @@ class TabularEnsemble:
             "weight": None,
         })
         df = pd.DataFrame(rows)
-        ascending = self.metric in ("mse", "rmse", "mae", "log_loss")
-        df = df.sort_values("val_score", ascending=ascending).reset_index(drop=True)
+        # val_score is accuracy (classification) or r2 (regression) for every
+        # row, whatever ``metric`` drove the strategy, so higher is better.
+        df = df.sort_values("val_score", ascending=False).reset_index(drop=True)
         return df
 
 

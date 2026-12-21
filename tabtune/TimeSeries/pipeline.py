@@ -33,6 +33,7 @@ from ..registry.TimeSeries import (
     check_forecast_envelope,
     check_schema_support,
     get_time_series_model_spec,
+    list_time_series_models,
     validate_time_series_request,
 )
 from .backtest import rolling_windows
@@ -68,6 +69,7 @@ _TRAINING_TUNING_KEYS = (
     "early_stopping",
     "early_stopping_patience",
     "validation_split",
+    "keep_best",
     "gradient_clip_norm",
     "peft_config",
 )
@@ -90,6 +92,9 @@ _TASK_PARAM_KEYS: dict[str, tuple[str, ...]] = {
 }
 
 _PIPELINE_MODEL_KEYS = ("checkpoint", "device")
+#: Credentials in model_params: passed to the adapter, never saved, logged,
+#: returned by ``get_params`` or used in cache keys.
+_SECRET_MODEL_KEYS = ("yhat_token", "license_token")
 
 _ENVELOPE_MODES = ("error", "warn", "ignore")
 _LICENSE_MODES = ("research", "commercial", "ignore")
@@ -156,14 +161,21 @@ class TimeSeriesPipeline:
                 ``batch_size``, ``early_stopping`` with
                 ``early_stopping_patience`` (in epochs), ``validation_split``
                 (any value above 0 holds out the last ``prediction_length``
-                steps of every series), ``gradient_clip_norm`` (default 1.0)
+                steps of every series), ``keep_best`` (default ``True``: the
+                last ``prediction_length`` steps are held out even without
+                ``validation_split``, the pretrained weights are scored on them
+                first, and the best weights seen are kept, so a run that does
+                not help leaves the pretrained model in place; the outcome is
+                ``training_report_["kept"]``), ``gradient_clip_norm`` (default 1.0)
                 and, for ``"peft"``, ``peft_config`` (``r``, ``lora_alpha``,
                 ``lora_dropout``, ``target_modules``).
             model_params: ``checkpoint`` selects the weights: a validated
                 checkpoint id (defaults to the spec's ``default_checkpoint``)
                 or a local checkpoint directory. ``device`` selects the device
                 when ``tuning_params`` does not. Other keys are forwarded to
-                the model's adapter.
+                the model's adapter. Credentials (``yhat_token`` for ChakraTS)
+                reach the adapter but are not kept in ``model_params``: they
+                are never saved, logged or returned by :meth:`get_params`.
             forecast_params: Validated against
                 :class:`~tabtune.config.ForecastConfig`. ``prediction_length``
                 is required for forecasting; for anomaly detection it is the
@@ -201,6 +213,9 @@ class TimeSeriesPipeline:
         self.tuning_strategy = tuning_strategy
         self.tuning_params = dict(tuning_params or {})
         self.model_params = dict(model_params or {})
+        self._model_secrets = {
+            k: self.model_params.pop(k) for k in _SECRET_MODEL_KEYS if k in self.model_params
+        }
         self.task_params = dict(task_params or {})
         self.envelope_mode = envelope_mode
         self.license_mode = license_mode
@@ -355,7 +370,8 @@ class TimeSeriesPipeline:
                 self.model_name, self.tuning_strategy, self.task_type, ("inference",)
             )
         adapter_params = {
-            k: v for k, v in self.model_params.items() if k not in _PIPELINE_MODEL_KEYS
+            **{k: v for k, v in self.model_params.items() if k not in _PIPELINE_MODEL_KEYS},
+            **getattr(self, "_model_secrets", {}),
         }
         self.adapter_ = adapter_cls(
             self.spec,
@@ -416,7 +432,11 @@ class TimeSeriesPipeline:
 
     @logged_operation()
     def predict(
-        self, df: pd.DataFrame | None = None, *, future_df: pd.DataFrame | None = None
+        self,
+        df: pd.DataFrame | None = None,
+        *,
+        future_df: pd.DataFrame | None = None,
+        text: Any = None,
     ) -> ForecastResult | AnomalyResult | ImputationResult | EmbeddingResult:
         """Run the pipeline's task on the fitted history or on ``df``.
 
@@ -433,6 +453,13 @@ class TimeSeriesPipeline:
                 horizon (forecasting only). ``None`` reuses the ones given to
                 :meth:`fit`, which only match when the forecast origins have
                 not moved.
+            text: Text to steer the forecast with, for models whose spec has
+                ``supports_text`` (Chronos3): a ``ForecastTexts`` from
+                :mod:`tabtune.models.chronos.chronos3.text`, or the path of one
+                saved with ``ForecastTexts.save``. It must match this forecast's
+                frequency, horizon and each covered item's last timestamp.
+                The statements are written by the caller: TabTune never sends
+                text to an LLM.
 
         Returns:
             An immutable result, safe to share when cached.
@@ -440,12 +467,15 @@ class TimeSeriesPipeline:
         Raises:
             RuntimeError: If called before :meth:`fit`.
             ValueError: If a series has no observed value within the model's
-                context window.
+                context window, or if ``text`` does not match the forecast.
             ConfigError: If the schema names known covariates and no values for
-                the horizon are available.
+                the horizon are available, or if ``text`` is given to a task or
+                model that cannot read it.
         """
         self._check_is_fitted("predict")
         panel = self._panel_for(df, future_df)
+        if text is not None:
+            panel = replace(panel, text=self._check_text(text))
         if self.task_type == "forecasting":
             self._check_future_covariates(panel)
             compute, method = (lambda: self._forecast_uncached(panel)), "forecast"
@@ -458,6 +488,77 @@ class TimeSeriesPipeline:
         return self.cache.get_or_compute(
             self._cache_scope(), panel, method, compute, data_fingerprint=panel.fingerprint()
         )
+
+    @logged_operation()
+    def predict_aggregate(
+        self,
+        df: pd.DataFrame | None = None,
+        how: str = "sum",
+        *,
+        future_df: pd.DataFrame | None = None,
+        steps: Any = None,
+    ) -> pd.DataFrame:
+        """Forecast the sum, max or min of each target over the forecast horizon.
+
+        The quantiles of an aggregate are not the aggregate of per-step
+        quantiles (the 90% quantile of a weekly total is not the total of the
+        daily 90% quantiles), so only models that forecast aggregates natively
+        serve this: Chronos3, through its aggregation head.
+
+        Args:
+            df: History in the fitted schema; ``None`` uses the fitted history.
+            how: ``"sum"``, ``"max"`` or ``"min"``.
+            future_df: Known covariates over the horizon, as for :meth:`predict`.
+            steps: 0-based steps of the ``prediction_length`` horizon to
+                aggregate over; ``None`` takes all of them.
+
+        Returns:
+            One row per item and target: the item column (panels only),
+            ``target``, ``aggregation``, ``start`` and ``end`` (the first and
+            last timestamps aggregated), ``point`` (the median) and one column
+            per quantile level of ``forecast_params``. Calibration, if any, is
+            not applied.
+
+        Raises:
+            ConfigError: If the model cannot forecast aggregates, ``how`` or
+                ``steps`` is invalid, or the task is not forecasting.
+        """
+        self._check_is_fitted("predict_aggregate")
+        if self.task_type != "forecasting":
+            raise ConfigError("predict_aggregate() applies to task_type='forecasting' only.")
+        aggregate = getattr(self.adapter_, "forecast_aggregate", None)
+        if aggregate is None:
+            raise ConfigError(
+                f"{self.model_name} forecasts each step's marginal quantiles only, and aggregating "
+                f"marginal quantiles (summing per-step 90% quantiles, say) does not give the quantiles "
+                f"of the aggregate. Use a model that forecasts aggregates natively: Chronos3."
+            )
+        _check_choice("how", how, ("sum", "max", "min"))
+        cfg = self.forecast_config
+        steps = list(range(cfg.prediction_length)) if steps is None else [int(s) for s in steps]
+        if not steps or len(set(steps)) != len(steps) or min(steps) < 0 or max(steps) >= cfg.prediction_length:
+            raise ConfigError(f"steps must be distinct steps in [0, {cfg.prediction_length}), got {steps}")
+        panel = self._panel_for(df, future_df)
+        self._check_future_covariates(panel)
+        if not self.adapter_.is_loaded:
+            self.adapter_.load()
+        context = self._context_length()
+        if context is not None and panel.max_length > context:
+            panel = panel.tail(context)
+            panel.check_observed(context=context)
+        output = aggregate(panel, cfg, how, steps)
+        data: dict[str, Any] = {}
+        if self.schema_.item_id is not None:
+            data[self.schema_.item_id] = list(panel.item_ids)
+        timestamps = [future_timestamps(last, panel.freq, cfg.prediction_length) for last in panel.last_timestamps]
+        data["target"] = list(panel.target_names)
+        data["aggregation"] = how
+        data["start"] = [t[min(steps)] for t in timestamps]
+        data["end"] = [t[max(steps)] for t in timestamps]
+        data["point"] = np.asarray(output.point, dtype=float)[:, 0]
+        for j, level in enumerate(cfg.quantile_levels):
+            data[str(level)] = np.asarray(output.quantiles, dtype=float)[:, 0, j]
+        return pd.DataFrame(data)
 
     @logged_operation()
     def calibrate(
@@ -831,6 +932,11 @@ class TimeSeriesPipeline:
             raise TypeError(f"{file_path} does not contain a {cls.__name__}")
         return pipeline
 
+    def __getstate__(self) -> dict[str, Any]:
+        state = self.__dict__.copy()
+        state["_model_secrets"] = {}
+        return state
+
     def get_params(self, deep: bool = True) -> dict[str, Any]:
         """Return the constructor arguments, so the pipeline can be rebuilt or cloned."""
         return {
@@ -865,6 +971,25 @@ class TimeSeriesPipeline:
             future_df=future_df,
             horizon=horizon,
         )
+
+    def _check_text(self, text: Any) -> Any:
+        """Refuse text a model or task cannot read; load a saved ``ForecastTexts``."""
+        if self.task_type != "forecasting":
+            raise ConfigError(
+                f"predict(text=...) steers forecasts only; task_type={self.task_type!r} "
+                f"does not read text."
+            )
+        if not self.spec.supports_text:
+            readers = [s.name for s in list_time_series_models() if s.supports_text]
+            raise ConfigError(
+                f"{self.model_name} cannot be steered by text. Models that can: "
+                f"{', '.join(readers) or 'none'}."
+            )
+        if isinstance(text, (str, os.PathLike)):
+            from ..models.chronos.chronos3.text import ForecastTexts
+
+            return ForecastTexts.load(text)
+        return text
 
     def _accepts_missing(self) -> bool:
         """Anomaly detection and imputation read histories with gaps whatever the model."""
@@ -958,17 +1083,22 @@ class TimeSeriesPipeline:
         steps_per_epoch = cfg.steps_per_epoch or _DEFAULT_STEPS_PER_EPOCH
         peft = cfg.peft_config
         clip = cfg.gradient_clip_norm if "gradient_clip_norm" in self.tuning_params else 1.0
+        mode = "lora" if self.tuning_strategy == "peft" else "full"
+        learning_rate = cfg.learning_rate
+        if "learning_rate" not in self.tuning_params and self.adapter_ is not None:
+            learning_rate = dict(self.adapter_.default_learning_rates).get(mode, learning_rate)
         return TrainingSpec(
-            mode="lora" if self.tuning_strategy == "peft" else "full",
+            mode=mode,
             prediction_length=self.forecast_config.prediction_length,
             context_length=(
                 self._context_length() if self.forecast_config.context_length is not None else None
             ),
             steps=cfg.epochs * steps_per_epoch,
-            learning_rate=cfg.learning_rate,
+            learning_rate=learning_rate,
             batch_size=cfg.batch_size,
             gradient_clip_norm=clip,
             validation=cfg.early_stopping or cfg.validation_split > 0,
+            keep_best=bool(self.tuning_params.get("keep_best", True)),
             patience=cfg.early_stopping_patience if cfg.early_stopping else None,
             validation_every=steps_per_epoch,
             lora_r=peft.r if peft else 8,
@@ -1081,6 +1211,7 @@ class TimeSeriesPipeline:
                 **self._provenance(),
                 "point_forecast": self.adapter_.point_forecast,
                 "calibration": calibration,
+                "text_steered": panel.text is not None,
             },
         )
 

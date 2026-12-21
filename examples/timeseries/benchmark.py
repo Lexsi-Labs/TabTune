@@ -1,7 +1,7 @@
 """Benchmark forecasters over several datasets: skill against seasonal naive, win rates and paired tests.
 
 Uses the built-in synthetic datasets, which only check that the machinery works; they say nothing
-about real-data accuracy. Add "Chronos2" or "ChronosBolt" to MODELS to benchmark foundation models.
+about real-data accuracy. Add "Chronos2", "Chronos3" or "ChronosBolt" to MODELS to benchmark foundation models.
 """
 
 import tempfile

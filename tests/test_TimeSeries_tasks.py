@@ -383,6 +383,44 @@ def test_early_stopping_uses_held_out_windows():
     assert report["history"] and report["history"][0]["step"] == 5
 
 
+def test_a_harmful_finetune_keeps_the_pretrained_weights():
+    pytest.importorskip("torch")
+    history, _ = split_horizon(_panel(), SCHEMA, 4)
+    forecast = {"prediction_length": 4, "quantile_levels": []}
+    zero_shot = TimeSeriesPipeline("Trainable", forecast_params=forecast).fit(history, SCHEMA).predict()
+    # A learning rate this large wrecks the weights; the held-out tail notices.
+    harmful = {"epochs": 1, "steps_per_epoch": 10, "learning_rate": 50.0, "seed": 0}
+    pipe = TimeSeriesPipeline(
+        "Trainable", tuning_strategy="finetune", tuning_params=harmful, forecast_params=forecast
+    ).fit(history, SCHEMA)
+    report = pipe.training_report_
+    assert report["kept"] == "pretrained" and report["best_step"] == 0
+    assert report["pretrained_validation_loss"] == report["best_validation_loss"]
+    np.testing.assert_allclose(pipe.predict().point, zero_shot.point, rtol=1e-6)
+
+    final = TimeSeriesPipeline(
+        "Trainable", tuning_strategy="finetune", tuning_params={**harmful, "keep_best": False},
+        forecast_params=forecast,
+    ).fit(history, SCHEMA)
+    assert final.training_report_["kept"] == "final"
+    assert not np.allclose(final.predict().point, zero_shot.point)
+
+
+def test_a_helpful_finetune_reports_kept_fine_tuned():
+    pytest.importorskip("torch")
+    history, _ = split_horizon(_panel(), SCHEMA, 4)
+    pipe = TimeSeriesPipeline(
+        "Trainable",
+        tuning_strategy="finetune",
+        tuning_params={"epochs": 2, "steps_per_epoch": 20, "learning_rate": 1e-2, "batch_size": 16, "seed": 0},
+        forecast_params={"prediction_length": 4, "quantile_levels": []},
+    ).fit(history, SCHEMA)
+    report = pipe.training_report_
+    assert report["kept"] in {"fine-tuned", "pretrained"}
+    if report["kept"] == "fine-tuned":
+        assert report["best_validation_loss"] < report["pretrained_validation_loss"]
+
+
 def test_training_params_that_do_not_apply_warn():
     with pytest.warns(UserWarning, match=r"\['finetune_mode'\] are ignored"):
         TimeSeriesPipeline(

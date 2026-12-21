@@ -9,14 +9,14 @@
 # TabTune - A Unified Library for Inference and Fine-Tuning Tabular and Time Series Foundation Models
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.6+-red.svg)](https://pytorch.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.13+-red.svg)](https://pytorch.org/)
 [![Documentation](https://img.shields.io/badge/docs-available-green.svg)](https://github.com/Lexsi-Labs/TabTune)
 [![arXiv](https://img.shields.io/badge/arXiv-2511.02802-b31b1b.svg)](https://arxiv.org/abs/2511.02802)
 [![Discord](https://img.shields.io/badge/Discord-%235865F2.svg?&logo=discord&logoColor=white)](https://discord.gg/dSB62Q7A)
 
 A Python library for the **inference and fine-tuning** of foundation models on tabular data and, since 0.2.1, on time series.
 
-It provides a **high-level, scikit-learn-compatible API** that takes care of data preprocessing and model-specific training loops. `TabularPipeline` covers 24 tabular foundation models; `TimeSeriesPipeline` covers eleven time series foundation models, every tabular model as a forecaster, and five statistical baselines, with forecasting, anomaly detection, imputation and embeddings behind one call.
+It provides a **high-level, scikit-learn-compatible API** that takes care of data preprocessing and model-specific training loops. `TabularPipeline` covers 30 tabular foundation models; `TimeSeriesPipeline` covers thirteen time series foundation models, every tabular model as a forecaster, and five statistical baselines, with forecasting, anomaly detection, imputation and embeddings behind one call.
 
 ---
 
@@ -37,7 +37,7 @@ The library is built on **five main components**:
   Makes it easy to compare multiple models and strategies on the same dataset splits with automatic ranking and metric reporting.
 
 - **`TimeSeriesPipeline`** -- The same pattern for time series.  
-  `fit`, `predict`, `evaluate`, `backtest`, `calibrate`, `save` and `load` over eleven vendored time series foundation models, every tabular model as a forecaster and five baselines, with `TimeSeriesLeaderboard`, `TimeSeriesEnsemble` and `TimeSeriesBenchmark` beside it.
+  `fit`, `predict`, `evaluate`, `backtest`, `calibrate`, `save` and `load` over thirteen vendored time series foundation models, every tabular model as a forecaster and five baselines, with `TimeSeriesLeaderboard`, `TimeSeriesEnsemble` and `TimeSeriesBenchmark` beside it.
 
 ---
 
@@ -45,7 +45,7 @@ The library is built on **five main components**:
 
 Using diverse tabular foundation models often requires writing model-specific boilerplate for data preparation, training, and inference. TabTune solves this by providing:
 
-- **Unified API**: A single, consistent interface (`.fit()`, `.predict()`, `.evaluate()`) across **24 models** — TabPFN, TabPFNv2.6, TabPFNv3, TabPFNv3.5, TabPFNv3.5-fast, TabICL, TabICLv2, OrionMSP, OrionMSPv1.5, OrionBix, Mitra, Mitra v2, ContextTab, TabDPT, LimiX, TabFM, xRFM, iLTM, EXAONE Tabular, Causilo, TabLDM, LimiX-2, NVIDIA Kumo Tabular and TabAbax.
+- **Unified API**: A single, consistent interface (`.fit()`, `.predict()`, `.evaluate()`) across **30 models** — TabPFN, TabPFNv2.6, TabPFNv3, TabPFNv3.5, TabPFNv3.5-fast, TabICL, TabICLv2, OrionMSP, OrionMSPv1.5, OrionBix, Mitra, Mitra v2, ContextTab, TabDPT 1.3, LimiX, TabFM, xRFM, iLTM, EXAONE Tabular, Causilo, Causilo 1.5, TabLDM, LimiX-2, NVIDIA Kumo Tabular, TabAbax, LightPFN 2.0, FirePFN, Nori, Inpriora and PredictLM.
 
 - **Automated Preprocessing**: The DataProcessor is model-aware, automatically applying the correct transformations without manual configuration.
 
@@ -61,25 +61,158 @@ Using diverse tabular foundation models often requires writing model-specific bo
 
 - **Deployment Awareness**: A torch-free model registry records each checkpoint's capability envelope and weight license, so a class-count mismatch or a research-only license fails in milliseconds instead of after a multi-gigabyte download.
 
-- **Time Series Too**: One `TimeSeriesPipeline` for Chronos, Chronos-Bolt, Chronos-2, TimesFM 3, Toto 1 and 2, TiRex, TiRex-2, Time-MoE, Timestral and T0, with the model code vendored so no model package is installed. Zero-shot, full fine-tuning and LoRA for all eleven; conformal intervals, covariates, multivariate targets, anomaly detection, imputation and embeddings from the same fitted model.
+- **Time Series Too**: One `TimeSeriesPipeline` for Chronos, Chronos-Bolt, Chronos-2, Chronos-3, TimesFM 3, Toto 1 and 2, TiRex, TiRex-2, Time-MoE, Timestral, T0 and ChakraTS, with the model code vendored so no model package is installed. Zero-shot, full fine-tuning and LoRA for all thirteen; conformal intervals, covariates, multivariate targets, anomaly detection, imputation and embeddings from the same fitted model.
 
 - **One Logger**: `setup_logger` configures Rich, plain or JSON console output and rotating log files once, and every pipeline, leaderboard and benchmark reports through it.
 
 ---
 
 
-## 🚀 What's New in 0.2.2
+## 🌌 What's New in 0.2.5
 
--   ✅ **Three new tabular models** - **LimiX-2** (StableAI; 400M-parameter contextual mechanism network), **NVIDIA Kumo Tabular** (small, medium and large; induced set attention with Fourier cell embeddings) and **TabAbax** (BaiRong; a TabICLv2 derivative with learnable Fourier feature embeddings). All three do classification and regression, zero-shot, fine-tuned or with LoRA, and are in the registry with their envelopes and weight licences.
+**Seven tabular foundation models, two time series foundation models, and the Scale Engine.** Every model's code
+is vendored into `tabtune/models/` (no extra package to install, checkpoints pinned to a Hub
+commit) and supports zero-shot inference, validated fine-tuning and LoRA through the same
+`TabularPipeline` (or `TimeSeriesPipeline`) call. Each one was checked against its upstream
+package on the released weights.
 
--   ✅ **Two new time series models** - **Timestral** (Mistral AI; Decoupled Horizon Forecasting, 5M to 209M, past, known and categorical covariates, 32,768-step context) and **T0** (The Forecasting Company; t0-alpha, -beta and -gamma, known covariates, any quantile level). Both serve forecasting, anomaly detection, imputation and embeddings, and fine-tune fully or with LoRA. Their tabular counterparts join the `TabularTS-<name>` forecasters.
+| Model | `model_name` | From | Tasks | Weights |
+|---|---|---|---|---|
+| **Causilo 1.5** | `Causilo15` | Nums AI | clf, reg | Nums AI Model License (non-commercial) |
+| **LightPFN 2.0** | `LightPFN` | GioOtto | clf, reg | Apache-2.0 |
+| **FirePFN** | `FirePFN` | LUH-AI | clf | BSD-3-Clause + OpenMDW-1.1 (encoder) |
+| **Nori** | `Nori` | Synthefy | reg | Apache-2.0 |
+| **Inpriora** | `Inpriora` | Ant Group | clf, reg | Apache-2.0 |
+| **TabDPT 1.3** | `TabDPT` (alias `TabDPT-Turbo`) | Layer 6 | clf, reg | Apache-2.0 |
+| **PredictLM** | `PredictLM` | ZeroOne Research | clf, reg | Apache-2.0 |
 
+```python
+from tabtune import TabularPipeline
+
+pipe = TabularPipeline("Nori", task_type="regression",
+                       tuning_strategy="peft",                       # or "inference" / "finetune"
+                       tuning_params={"epochs": 5, "peft_config": {"r": 8}})
+pipe.fit(X_train, y_train)
+print(pipe.model.finetune_report_.summary())   # kept epoch, validation metric before -> after
+quantiles = pipe.predict_quantiles(X_test, [0.05, 0.5, 0.95])
+```
+
+**Fine-tuning you can trust.** All seven models fine-tune through one validated episodic loop.
+It uses each model's own objective: cross-entropy over the class slots, or pinball loss or
+bar-distribution NLL for regression. It scores a held-out split through the real inference
+path, keeps the best epoch, and falls back to the pretrained weights when no epoch beats
+them. `finetune_report_` records which happened. Most of these models ship inference code
+only, and Nori's upstream fine-tuning is a hosted service. In TabTune all of them train
+locally.
+
+**Fixed while vendoring.**
+- PredictLM-mini's upstream loader builds 16 blocks but loads only 8, so its predictions
+  depended on the torch seed. TabTune's loader loads it correctly.
+- Nori's download counter and `trust_remote_code=True` are gone.
+- All checkpoints load with `weights_only=True` and are pinned to a revision.
+- TabDPT's weight licence is now verified as Apache-2.0, so it appears in
+  `license_mode="commercial"` and in the `commercial_safe` preset.
+
+### ⏱️ Time series: Chronos-3 and ChakraTS
+
+| Model | `model_name` | From | Weights |
+|---|---|---|---|
+| **Chronos-3** | `Chronos3` | Amazon | Apache-2.0 |
+| **ChakraTS** | `ChakraTS` | YHat Labs | Chakra Non-Commercial 1.0 (licence token for the first download) |
+
+```python
+from tabtune import TimeSeriesPipeline
+
+pipe = TimeSeriesPipeline("Chronos3", tuning_strategy="peft",          # fine-tuning is TabTune's own
+                          forecast_params={"prediction_length": 48, "quantile_levels": [0.1, 0.5, 0.9]})
+forecast = pipe.fit(history, schema, future_df=planned_covariates).predict()
+weekly_peak = pipe.predict_aggregate(how="max")    # the peak's own quantiles, not a max of per-step quantiles
+```
+
+Upstream Chronos-3 is inference-only; in TabTune it fine-tunes fully or with LoRA on its own
+quantile and aggregation losses, and tuned weights survive `save`/`load`. Text steering works
+from statements you write (`ForecastTexts`), embedded locally; TabTune does not vendor the
+upstream LLM translator and never sends text to an LLM. ChakraTS runs through upstream's own
+inference path, and its licence token (`model_params={"yhat_token": ...}` or
+`YHAT_MODELS_TOKEN`) is never saved, logged or pickled.
+
+### ⚖️ Scale Engine: any model on any table size
+
+Most tabular foundation models stop at 10k to 50k context rows, about 500 features and 10
+classes. `tabtune.scale` plans around those limits for every registry model, pipeline or
+scikit-learn estimator. It chooses among the full context, a stratified subsample,
+subsample bagging, kNN retrieval (LoCalPFN), cluster routing (MixturePFN), coresets and
+feature selection, and adds ECOC when there are too many classes. It then sizes query
+chunks from a measured memory probe, steps down to a smaller chunk, then lower precision,
+then the CPU when it runs out of memory, reuses native KV caches, shards queries across
+GPUs and streams CSV or Parquet files out of core.
+
+```python
+from tabtune import TabularPipeline
+from tabtune.scale import ScaledModel, ScalePlan
+
+print(ScalePlan.auto("TabPFN", X_train, task="classification", y=y_train).explain())
+big = ScaledModel(TabularPipeline("TabPFN"), plan="auto").fit(X_train, y_train)
+big.predict_stream("queries.parquet", "preds.parquet")      # rows/s and ETA logged
+```
+
+On CPU, a fitted XRFM model streamed 1,000,000 rows from Parquet to Parquet in 13.9 s
+(72k rows/s). From the command line: `tabtune tabular plan` and
+`tabtune tabular predict --scale auto`.
+
+- **Strategy race.** `ScalePlan.auto(..., tune=True, budget_s=60)` stops guessing: it races
+  the admissible context strategies by successive halving on a stratified holdout and keeps
+  the winner, with the race table in `explain()`.
+- **A memory model that sees attention.** A three-point probe fits `a + b·n + c·n²`, so a
+  quadratic-memory model is planned within 7 to 17% where a straight line was off by 43 to
+  83%: for a 614 MiB budget the line planned 53,840 rows (a 21.6 GiB peak), the quadratic
+  8,014 (522 MiB). Probes persist on disk (`TABTUNE_SCALE_CACHE`).
+- **Pipelined streaming.** Reading, predicting and writing overlap in `predict_stream`
+  (`prefetch=2`), with per-stage timings in the report.
+- **Time series too.** `ScaledForecaster` plans context from each model's limit (32,768 steps
+  for Chronos-3 and ChakraTS), batches and shards items over GPUs under the same OOM ladder,
+  returns exactly what one unbatched `predict` would, and streams long-format files.
+
+Walk through it on a 581k-row table in the
+[Scale Engine notebook](examples/notebooks/scale_engine.ipynb)
+([open in Colab](https://colab.research.google.com/github/Lexsi-Labs/tabtune/blob/main/examples/notebooks/scale_engine.ipynb)).
+
+### 🧩 Ensembling, resampling and uncertainty
+
+- **Ensembling.** `metric="log_loss"` now scores probabilities (greedy selection crashed on
+  multiclass data before); members with NaN outputs, or that cannot be scored, are dropped or
+  get weight 0; `strategy_params` passes options to the strategy; `ensemble_diagnostics`
+  decomposes the ensemble loss into member error and diversity.
+- **Resampling.** Bug fixes. New helpers
+  `class_prior`, `prior_correct` and `balanced_decision` undo the class shift a balanced
+  context introduces.
+- **Uncertainty.** `uncertainty_report(extended=True)` adds log-loss decomposition,
+  SmoothECE, class-wise ECE, AURC / AUGRC and, for regression, interval score and PIT;
+  `CVPlusRegressor.fit_predict_interval` halves the forward passes; LAC ties and missing
+  values in weighted conformal are fixed.
+- **Experimental:** geometric pooling and a simplex stacker for ensembles; context prior
+  correction and `soft_balanced` sampling; `OnlineConformal` for drifting streams,
+  `SelectiveClassifier` (abstention with a bound on the selective risk), difficulty-conditioned
+  Mondrian sets and vector / beta / quadratic recalibration.
+
+
+### Also in 0.2.5
+
+| Area | What you get |
+|---|---|
+| **scikit-learn** | `TabTuneClassifier` / `TabTuneRegressor` pass `check_estimator`, with `scale=` for large data; `ContextView` for cheap context swaps; entry-point **plugins** for third-party models |
+| **Explain** | `ICLExplainer`: remove-and-recontextualise Shapley values for in-context models, k-SII interactions, PDP/ICE, counterfactuals, reason codes with a faithfulness test, data valuation |
+| **Uncertainty** | Mondrian (per-class or per-group), RAPS, CV+/Jackknife+ and covariate-shift-weighted conformal methods, an extended `uncertainty_report`, and experimental online conformal and selective classification, next to the existing split conformal and recalibration |
+| **Task types** | `tasks`: survival, multilabel, ordinal and multi-output on any model; `manyclass` ECOC; multi-treatment causal effects |
+| **Benchmarking** | TabArena official-fold protocol; Elo with bootstrap CIs and critical-difference ranks |
+| **Time series** | CRPS, energy score and weighted quantile loss; MinT hierarchical reconciliation; Croston, TSB and ADIDA for intermittent demand |
+| **CLI** | `tabtune tabular list-models / info / fit / predict / plan / leaderboard / explain / doctor` |
 
 ---
 
 ## 📊 Supported Models
 
-**24 models across nine architectural families.** Weight licences, which decide whether you can ship,
+**30 models across eleven architectural families.** Weight licences, which decide whether you can ship,
 are recorded per checkpoint in the registry: `tabtune.registry.models_dataframe()` lists them.
 
 | Model | Family / Paradigm | Key Innovation | Supported Strategies |
@@ -97,7 +230,7 @@ are recorded per checkpoint in the registry: `tabtune.registry.models_dataframe(
 | **Mitra** | Scalable ICL | 2D attention (row & column), mixed synthetic priors | Inference, Meta-Learning FT, SFT, PEFT, Regression, Regression-FT | 
 | **Mitra v2** | Scalable ICL | Second-generation Mitra weights on the same vendored Tab2D architecture | Inference, Meta-Learning FT, SFT, PEFT, Regression, Regression-FT | 
 | **ContextTab** | Semantics-Aware ICL | Modality-specific semantic embeddings; first-class text and datetime | Inference, Full Fine-Tuning, PEFT*, Regression, Regression-FT | 
-| **TabDPT** | Denoising Transformer | Denoising pre-training + retrieval-based context | Inference, Meta-Learning FT, SFT, Regression, Regression-FT | 
+| **TabDPT 1.3** | Denoising Transformer (Layer 6) | Real-data pre-training, Turbo subsampled context (kNN retrieval optional), bar-distribution regression with quantiles | Inference, Meta-Learning FT, SFT, Episodic FT, PEFT, Regression, Regression FT, Regression PEFT |
 | **LimiX** | Probabilistic / ICL | Likelihood-based mixture modeling; uncertainty-aware | Inference, Regression, Regression-FT | 
 | **TabFM** | Hybrid-Attention ICL (Google) | Alternating row/column attention → CLS row compression → causal ICL Transformer | Inference, Meta-Learning FT, SFT, PEFT, Regression, Regression FT | 
 | **xRFM** | Kernel / Feature Learning | Recursive Feature Machine: AGOP feature learning, tree-partitioned EigenPro. **No pretrained weights — trains from scratch** | Inference, Refit, Refine, PEFT†, Regression | 
@@ -108,6 +241,12 @@ are recorded per checkpoint in the registry: `tabtune.registry.models_dataframe(
 | **LimiX-2** | Probabilistic / ICL (StableAI) | 400M-parameter contextual mechanism network; context-conditional masked modelling on SCM priors | Inference, Meta-Learning FT, PEFT, Regression, Regression FT, Regression PEFT |
 | **Kumo Tabular** | Scalable ICL (NVIDIA) | Column/row encoder with induced set attention and Fourier cell embeddings; 28M-215M parameters | Inference, Meta-Learning FT, PEFT, Regression, Regression FT, Regression PEFT |
 | **TabAbax** | Scalable ICL (BaiRong) | TabICLv2 derivative with learnable Fourier feature embeddings and a second column/row interaction round | Inference, Meta-Learning FT, PEFT, Regression, Regression FT, Regression PEFT |
+| **Causilo 1.5** | ICL (Nums AI) | Fourier + context-ECDF cell embeddings, 8 paired column/row layers, 24 target-conditioned prediction layers; ECOC for >10 classes, 999-quantile regression | Inference, Meta-Learning FT, PEFT, Regression, Regression FT, Regression PEFT |
+| **LightPFN** | Hub-and-spoke ICL PFN (GioOtto) | 28M-parameter PFN pretrained on synthetic data; rotating hub + Hedgehog linear-attention ICL, 999-quantile regression head, class hierarchies above 10 classes | Inference, Meta-Learning FT, PEFT, Regression, Regression FT, Regression PEFT |
+| **FirePFN** | Hybrid SSM ICL (LUH-AI) | Mamba-3 / attention / Gated DeltaNet backbone over a frozen Kumo-Tabular encoder; trained on synthetic data with contexts up to 32,768 rows; needs CUDA (CPU reference path opt-in) | Inference, Meta-Learning FT, PEFT |
+| **Nori** | ICL regression (Synthefy) | LimiX-derived cell/row transformer predicting 999 quantiles; Nori 1.5 (21M) default, 6M/30M/100M selectable | Regression, Regression FT, Regression PEFT, Quantiles |
+| **Inpriora** | Scalable ICL (Ant Group) | Context-adaptive Fourier cell features + rank channel, induced-attention refinement and a dual-branch (context/query) ICL transformer; 5000-bucket regression distribution | Inference, Meta-Learning FT, PEFT, Regression, Regression FT, Regression PEFT |
+| **PredictLM** | ICL (ZeroOne Research) | Alternating feature/row attention trunk with masked-softmax classification and 1,024-bin bar-distribution regression; base 26M / mini 13.6M | Inference, Meta-Learning FT, PEFT, Regression, Regression FT, Regression PEFT |
 
 
 
@@ -163,6 +302,9 @@ pip install "tabtune[colab]"          # pin core packages to Colab's versions
 pip install "tabtune[docs]"           # mkdocs toolchain
 pip install "tabtune[dev]"            # pytest, ruff, black, pre-commit
 pip install "tabtune[toto2]"          # the Toto 2 time series model (Python 3.12+)
+pip install "tabtune[explain]"        # shapiq back-end for tabtune.explain
+pip install "tabtune[survival]"       # scikit-survival metrics for tabtune.tasks.survival
+pip install "tabtune[causal]"         # DoubleML, EconML, DoWhy, causal-learn for tabtune.causal
 ```
 
 
@@ -282,13 +424,14 @@ Swap `"ChronosBolt"` for `"TiRex"`, `"TabPFN-TS"` or `"SeasonalNaive"` and nothi
 
 ### Models
 
-**Eleven time series foundation models, vendored.** No model package is installed: the upstream code lives in `tabtune/models/` with its licence files and is imported only when a pipeline is fitted. All eleven run zero-shot, fine-tune fully or with LoRA, and serve embeddings.
+**Thirteen time series foundation models, vendored.** No model package is installed: the upstream code lives in `tabtune/models/` with its licence files and is imported only when a pipeline is fitted. All thirteen run zero-shot, fine-tune fully or with LoRA, and serve embeddings.
 
 | Model | Default checkpoint | Multivariate | Covariates | NaN in history | Max context | Weight licence |
 |---|---|---|---|---|---|---|
 | **Chronos** | `amazon/chronos-t5-small` | no | no | yes | 512 | Apache-2.0 |
 | **Chronos-Bolt** | `amazon/chronos-bolt-small` | no | no | yes | 2,048 | Apache-2.0 |
 | **Chronos-2** | `amazon/chronos-2` | yes | past + known, incl. categorical | yes | 8,192 | Apache-2.0 |
+| **Chronos-3** | `amazon/chronos-3-small` | yes | past + known, incl. categorical | yes | 32,768 | Apache-2.0 |
 | **TimesFM 3** | `google/timesfm-3.0-pytorch` | yes | past + known, numeric | yes | 15,360 | non-commercial |
 | **Toto 1** | `Datadog/Toto-Open-Base-1.0` | yes | past + known, numeric | yes | 4,096 | Apache-2.0 |
 | **Toto 2** | `Datadog/Toto-2.0-22m` | yes | no | yes | 4,096 | Apache-2.0 (`tabtune[toto2]`) |
@@ -297,8 +440,9 @@ Swap `"ChronosBolt"` for `"TiRex"`, `"TabPFN-TS"` or `"SeasonalNaive"` and nothi
 | **Time-MoE** | `Maple728/TimeMoE-50M` | no | no | no | 4,096 | unverified |
 | **Timestral** | `mistralai/Timestral-209M` | yes | past + known, incl. categorical | yes | 32,768 | Modified MIT (unverified) |
 | **T0** | `theforecastingcompany/t0-gamma` | yes | known (past as extra variates), numeric | yes | from checkpoint | unverified |
+| **ChakraTS** | `yhatlabs/ChakraTS-OS-10M` | yes | past + known, incl. categorical | yes | 32,768 | Chakra Non-Commercial 1.0 (licence token) |
 
-**Tabular foundation models as forecasters.** `TabPFN-TS` re-implements the TabPFN-TS recipe on TabTune's vendored TabPFN, and every tabular model with a regression head is registered as `TabularTS-<name>` (21 today), with TabPFN-TS's time features or a pooled lag design (`model_params={"features": "time" | "lags"}`). `TabularTS-GBM` is a weight-free gradient-boosting forecaster, and any scikit-learn regressor drops in through `SklearnBackend`. Experimental
+**Tabular foundation models as forecasters.** `TabPFN-TS` re-implements the TabPFN-TS recipe on TabTune's vendored TabPFN, and every tabular model with a regression head is registered as `TabularTS-<name>` (26 today), with TabPFN-TS's time features or a pooled lag design (`model_params={"features": "time" | "lags"}`). `TabularTS-GBM` is a weight-free gradient-boosting forecaster, and any scikit-learn regressor drops in through `SklearnBackend`. Experimental
 
 **Statistical baselines.** `SeasonalNaive`, `Naive`, `Mean`, `Drift` and `WindowAverage`, so every leaderboard has a floor.
 
@@ -667,13 +811,11 @@ print(ensemble.get_leaderboard())
 ### 🧩 Distillation
 TabTune extends the core library with model-agnostic knowledge distillation via the `TabDistiller` class, compressing any TFM teacher into a lightweight student model for fast, deployable inference.
 
-Four student backends are supported, each suited to different deployment constraints:
+Two student backends are implemented (XGBoost and CatBoost students are planned, not yet available):
 
 | Student | `student` value | Best For |
 |---------|-----------------|----------|
 | LightGBM | `"lgbm"` | **Recommended default** — fast, robust, near-teacher accuracy |
-| XGBoost | `"xgb"` | Strong GBDT alternative; marginally slower than LightGBM |
-| CatBoost | `"catboost"` | Datasets with high-cardinality categorical features |
 | MLP (PyTorch) | `"mlp"` | Neural student requirement; high variance on small datasets |
 
 ```python
@@ -682,7 +824,7 @@ from tabtune.distillation import TabDistiller
 # Single teacher → student
 distiller = TabDistiller(
     teachers="TabPFNv26",         # exact model name string required
-    student="lgbm",               # or "xgb", "catboost", "mlp"
+    student="lgbm",               # or "mlp"
     task_type="classification",
     temperature=3.0,              # Hinton-style soft-label temperature
     alpha=0.7,                    # KL loss weight; (1 - alpha) = CE weight
@@ -704,7 +846,7 @@ Multi-teacher distillation is supported by passing a list — soft labels are av
 # Multi-teacher → student (soft labels averaged)
 distiller = TabDistiller(
     teachers=["TabPFNv26", "TabICLv2", "OrionMSPv1.5"],
-    student="xgb",
+    student="lgbm",
     task_type="classification",
     temperature=4.0,
     alpha=0.6,
@@ -838,7 +980,7 @@ TabularPipeline(
 
 #### Key Parameters:
 
-- **`model_name`** (str): Model name or alias. Resolution ignores case, hyphens, underscores and whitespace, so `'TabPFN-v2.6'` and `'tabpfnv26'` are equivalent. 24 models are registered — call `tabtune.registry.list_model_names()` rather than hardcoding a list.
+- **`model_name`** (str): Model name or alias. Resolution ignores case, hyphens, underscores and whitespace, so `'TabPFN-v2.6'` and `'tabpfnv26'` are equivalent. 30 models are registered — call `tabtune.registry.list_model_names()` rather than hardcoding a list.
 
 - **`task_type`** (str): The type of task — `'classification'` or `'regression'`.
 
@@ -1150,6 +1292,7 @@ Example notebooks showcasing the library's features in depth. Runnable scripts f
 | 16 | Causal Inference | Estimate Treatment Effect using TFMs |[![Open In Colab](https://img.shields.io/badge/Open%20in%20Colab-F9AB00?style=for-the-badge&logo=googlecolab&logoColor=white)](https://colab.research.google.com/drive/1CWYo3ynOxw0ysV4iDz_8VNCBjMK3WIyd?usp=sharing)| 
 | 17 | EXAONE Model | End-to-end usecase of the EXAONE Model |[![Open In Colab](https://img.shields.io/badge/Open%20in%20Colab-F9AB00?style=for-the-badge&logo=googlecolab&logoColor=white)](https://colab.research.google.com/drive/1RR-mhJkGW0xpAU0si76ru-1NuggPKDNH#scrollTo=89s93vNcnSk0)|
 | 18 | Timestral | End-to-end usecase of Timestral (by Mistral AI) |[![Open In Colab](https://img.shields.io/badge/Open%20in%20Colab-F9AB00?style=for-the-badge&logo=googlecolab&logoColor=white)](https://colab.research.google.com/drive/1rlXvhfq84QPOHpRemZMiB19NOUUsPZgb)| 
+| 19 | Scale Engine | TabICLv2 on a 581k-row table, strategy race and 1M-row streaming |[![Open In Colab](https://img.shields.io/badge/Open%20in%20Colab-F9AB00?style=for-the-badge&logo=googlecolab&logoColor=white)](https://colab.research.google.com/github/Lexsi-Labs/tabtune/blob/main/examples/notebooks/scale_engine.ipynb)|
 
 
 ### Time series
@@ -1227,7 +1370,6 @@ Full documentation: **[tabtune.lexsi.ai](https://tabtune.lexsi.ai/)**
 | Tuning strategies and PEFT | `docs/user-guide/tuning-strategies.md`, `docs/advanced/peft-lora.md` |
 | Regression | `docs/regression/regression.md` |
 | Time series | the Time Series section above and `examples/timeseries/` |
-| Release notes | `docs/about/release-notes.md` |
 
 The registry, configuration, caching, shift-evaluation, uncertainty, ensembling, distillation
 and causal modules are documented in their module docstrings and in `examples/`.
@@ -1252,14 +1394,20 @@ TabTune is built upon the excellent work of the following projects and research 
 - **[TabICL](https://github.com/soda-inria/tabicl)** - Tabular In-Context Learning with scalable attention
 - **[Mitra (Tab2D)](https://github.com/autogluon/autogluon)** - 2D Attention mechanism (Tab2D) for tabular data, included within AutoGluon
 - **[ContextTab](https://github.com/SAP-samples/contexttab)** - Semantics-Aware In-Context Learning for Tabular Data
-- **[TabDPT](https://github.com/layer6ai-labs/TabDPT-inference)** - Denoising Pre-training Transformer for Tabular Data
+- **[TabDPT](https://github.com/layer6ai-labs/TabDPT-inference)** - TabDPT v1.3 (including the TabDPT-Turbo inference path): Scaling Tabular Foundation Models on Real Data
 - **[AutoGluon](https://github.com/autogluon/autogluon)** - AutoML framework that inspired our unified API design
 - **[LimiX](https://github.com/limix-ldm-ai/LimiX)** – Likelihood-based mixture modeling and probabilistic inference framework for structured tabular learning  
 - **[LimiX-2](https://github.com/limix-ldm-ai/LimiX)** – StableAI's 400M-parameter LimiX-2 ([paper](https://arxiv.org/abs/2609.17488), weights at [stableai-org/LimiX-2](https://huggingface.co/stableai-org/LimiX-2)). TabTune's LimiX-2 integration is Built with StableAI LimiX.  
 - **[NVIDIA Kumo Tabular](https://github.com/NVIDIA/structured-data-models)** – NVIDIA structured-data-models; weights at [nvidia/Kumo-Tabular](https://huggingface.co/nvidia/Kumo-Tabular) ([blog](https://huggingface.co/blog/nvidia/kumo-tabular))  
 - **[TabAbax](https://github.com/tababax-research/TabAbax)** – BaiRong's TabICLv2-derived tabular foundation model ([report](https://arxiv.org/abs/2611.00562), weights at [tababax-ai/TabAbax](https://huggingface.co/tababax-ai/TabAbax))  
+- **[Causilo](https://huggingface.co/nums-ai/causilo-1.5)** – Nums AI's Causilo 1.0 and 1.5 in-context tabular models
+- **[LightPFN](https://github.com/GioOtto/LightPFN)** – LightPFN 2, a prior-data fitted network for large tables ([paper](https://github.com/GioOtto/LightPFN/blob/main/paper/LightPFN2_paper.pdf), weights at [ueuegio/LightPFN](https://huggingface.co/ueuegio/LightPFN))
+- **[FirePFN](https://github.com/LUH-AI/FirePFN)** – LUH-AI's hybrid state-space in-context classifier ([paper](https://arxiv.org/abs/2612.05628), weights at [LUHAI/FirePFN](https://huggingface.co/LUHAI/FirePFN))
+- **[Nori](https://github.com/Synthefy/synthefy-nori)** – Synthefy's in-context regression model ([report](https://doi.org/10.5281/zenodo.20710462), weights at [Synthefy/Nori-1-5](https://huggingface.co/Synthefy/Nori-1-5))
+- **[Inpriora](https://github.com/ai-for-data/inpriora)** – Ant Group's synthetic-data-pretrained tabular foundation model (weights at [ai-for-data/inpriora](https://huggingface.co/ai-for-data/inpriora))
+- **[PredictLM](https://huggingface.co/zerooneresearch/predictlm-base-26m)** – ZeroOne Research's unified in-context tabular model (weights at zerooneresearch/predictlm-base-26m and -mini-13m)
 - **[TabFM](https://github.com/google-research/tabfm)** – Google Research's zero-shot, hybrid-attention tabular foundation model pretrained on synthetic structural causal models  
-- **[Chronos](https://github.com/amazon-science/chronos-forecasting)** - Chronos, Chronos-Bolt and Chronos-2 time series foundation models (Amazon)
+- **[Chronos](https://github.com/amazon-science/chronos-forecasting)** - Chronos, Chronos-Bolt, Chronos-2 and Chronos-3 time series foundation models (Amazon)
 - **[TimesFM](https://github.com/google-research/timesfm)** - Decoder-only time series foundation model (Google Research)
 - **[TiRex](https://github.com/NX-AI/tirex)** and **[TiRex-2](https://github.com/NX-AI/tirex-2)** - xLSTM time series forecasters (NXAI)
 - **[Time-MoE](https://github.com/Time-MoE/Time-MoE)** - Mixture-of-experts time series foundation models
@@ -1267,6 +1415,7 @@ TabTune is built upon the excellent work of the following projects and research 
 - **[TabPFN-TS](https://github.com/PriorLabs/tabpfn-time-series)** - Time series forecasting with TabPFN
 - **[Timestral](https://github.com/mistralai/timestral)** - Mistral AI's Decoupled Horizon Forecasting time series models
 - **[T0](https://github.com/theforecastingcompany/tfc-t0)** - The Forecasting Company's open-weights forecasting model
+- **[ChakraTS](https://github.com/yhatlabs/yhatmodels)** - Built with ChakraTS-OS by YHat Labs ([weights](https://huggingface.co/yhatlabs/ChakraTS-OS-10M), Chakra Non-Commercial License 1.0)
 
 ---
 
@@ -1294,8 +1443,10 @@ Please cite appropriately if used in academic or production projects.
 
 Vendored model code keeps its own license, in the `LICENSE` (and `NOTICE`, where upstream ships one) file
 of its folder under `tabtune/models/`; the wheel records every one of them. Chronos, TimesFM, Toto, TiRex-2,
-Time-MoE, Kumo Tabular, Timestral and T0 are Apache-2.0; TabAbax is BSD-3-Clause, MIT and Apache-2.0 by
-portion; LimiX-2 is under the StableAI LimiX License; TiRex is under the NXAI Community License. Built with
+Time-MoE, Kumo Tabular, Timestral, T0, TabDPT, Causilo, LightPFN, Nori, Inpriora and PredictLM are Apache-2.0
+(Inpriora with TabICL-derived BSD-3-Clause portions); TabAbax and FirePFN are BSD-3-Clause, MIT and Apache-2.0 by
+portion (FirePFN's frozen Kumo encoder weights are OpenMDW-1.1); the Causilo weights are under the
+non-commercial Nums AI Model License; LimiX-2 is under the StableAI LimiX License; TiRex is under the NXAI Community License. Built with
 technology from NXAI, and built with StableAI LimiX. Weight licences differ from code licences and are
 recorded per checkpoint in the registry; `license_mode="commercial"` checks them before any download.
 

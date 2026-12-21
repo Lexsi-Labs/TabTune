@@ -1,17 +1,9 @@
 from functools import wraps
 from typing import Literal
 
-import faiss
 import numpy as np
 import torch
 from torch.nn.attention import SDPBackend, sdpa_kernel
-def convert_to_torch_tensor(input):
-    if isinstance(input, np.ndarray):
-        return torch.from_numpy(input)
-    elif torch.is_tensor(input):
-        return input
-    else:
-        raise TypeError("Input must be a NumPy array or a PyTorch tensor.")
 
 
 def generate_random_permutation(N, seed=None):
@@ -36,6 +28,7 @@ def flash_context(func):
                 return func(self, *args, **kwargs)
         else:
             return func(self, *args, **kwargs)
+
     return wrapper
 
 
@@ -46,13 +39,14 @@ def maskmean(x, mask, dim):
 
 def maskstd(x, mask, dim=0):
     num = mask.sum(dim=dim, keepdim=True)
-    mean = maskmean(x, mask, dim=0)
+    mean = maskmean(x, mask, dim=dim)
     diffs = torch.where(mask, mean - x, 0)
-    return ((diffs**2).sum(dim=0, keepdim=True) / (num - 1)) ** 0.5
+    return ((diffs**2).sum(dim=dim, keepdim=True) / (num - 1)) ** 0.5
 
 
 def normalize_data(data, eval_pos=-1, dim=0, return_mean_std: bool = False):
     X = data[:eval_pos] if eval_pos > 0 else data
+    X = X.detach()  # Allow gradient computations wrt inputs
     mask = ~torch.isnan(X)
     mean = maskmean(X, mask, dim=dim)
     std = maskstd(X, mask, dim=dim) + 1e-6
@@ -64,12 +58,21 @@ def normalize_data(data, eval_pos=-1, dim=0, return_mean_std: bool = False):
 
 def clip_outliers(data, eval_pos=-1, n_sigma=4, dim=0):
     X = data[:eval_pos] if eval_pos > 0 else data
+    X = X.detach()  # Allow gradient computations wrt inputs
     mask = ~torch.isnan(X)
     mean = maskmean(X, mask, dim=dim)
     cutoff = n_sigma * maskstd(X, mask, dim=dim)
     mask &= cutoff >= torch.abs(X - mean)
     cutoff = n_sigma * maskstd(X, mask, dim=dim)
     return torch.clip(data, mean - cutoff, mean + cutoff)
+
+
+def convert_to_torch_tensor(input):
+    if isinstance(input, np.ndarray):
+        return torch.from_numpy(input)
+    elif torch.is_tensor(input):
+        return input
+    raise TypeError("Input must be a NumPy array or a PyTorch tensor.")
 
 
 def pad_x(X: torch.Tensor, num_features: int = 100):
@@ -80,19 +83,15 @@ def pad_x(X: torch.Tensor, num_features: int = 100):
     return torch.cat([X, zero_feature_padding], dim=-1)
 
 
-class Log1pScaler:
-    def fit(self, X: np.ndarray):
-        pass
-
-    def fit_transform(self, X: np.ndarray):
-        return np.log1p(np.abs(X)) * np.sign(X)
-
-    def transform(self, X: np.ndarray):
-        return np.log1p(np.abs(X)) * np.sign(X)
-
-
 class FAISS:
     def __init__(self, X, metric: Literal["l2", "ip"] = "l2"):
+        # TabTune: faiss is imported here (only retrieval needs it) instead of at module import.
+        try:
+            import faiss
+        except ImportError as exc:  # pragma: no cover - faiss-cpu is a TabTune dependency
+            raise ImportError(
+                "TabDPT context_reduction='retrieval' needs faiss: pip install faiss-cpu"
+            ) from exc
         assert isinstance(X, np.ndarray), "X must be a numpy array"
         X = np.ascontiguousarray(X)
         X = X.astype(np.float32)
@@ -113,3 +112,13 @@ class FAISS:
         knns = self.index.search(queries, k)
         indices_Xs = knns[1]
         return indices_Xs
+
+class Log1pScaler:
+    def fit(self, X: np.ndarray):
+        pass
+
+    def fit_transform(self, X: np.ndarray):
+        return np.log1p(np.abs(X)) * np.sign(X)
+
+    def transform(self, X: np.ndarray):
+        return np.log1p(np.abs(X)) * np.sign(X)

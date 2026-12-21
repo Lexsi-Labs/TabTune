@@ -138,7 +138,7 @@ def test_fine_tuning_round_trips_through_save_and_load(tiny_timemoe_checkpoint, 
         tiny_timemoe_checkpoint,
         horizon=8,
         tuning_strategy=strategy,
-        tuning_params={"epochs": 1, "steps_per_epoch": 4, "batch_size": 8, "learning_rate": 1e-3, "seed": 0},
+        tuning_params={"epochs": 1, "steps_per_epoch": 4, "batch_size": 8, "learning_rate": 1e-3, "seed": 0, "keep_best": False},
     ).fit(frame, SCHEMA)
     report = pipe.training_report_
     assert report["steps_run"] == 4 and np.isfinite(report["final_train_loss"])

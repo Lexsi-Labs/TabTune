@@ -3,6 +3,10 @@
 
 # Authors: Abdul Fatir Ansari <ansarnd@amazon.com>
 
+# TabTune vendoring note: ``get_series_lengths`` is backported verbatim from
+# upstream v3.0.0 for the vendored Chronos-3 pipeline. The v2.3.2 functions below
+# are unchanged and do not call it, so Chronos/Bolt/Chronos-2 behaviour is too.
+
 
 import warnings
 
@@ -11,12 +15,40 @@ import pandas as pd
 import pandas.api.types as ptypes
 
 __all__ = [
+    "get_series_lengths",
     "infer_freq_from_df",
     "make_future_df",
     "normalize_df",
     "validate_df",
     "validate_and_normalize_df",
 ]
+
+
+def get_series_lengths(df: pd.DataFrame, id_column: str = "item_id") -> list[int]:
+    """
+    Return the number of rows per id, in first-appearance order of the ids.
+
+    The counts always sum to ``len(df)``. For a df grouped by id (e.g. via ``normalize_df``) they
+    are the lengths of the contiguous blocks of rows. ``value_counts(sort=False)`` does not give
+    this for every id dtype: for a categorical id column it follows the category order and
+    includes categories without rows.
+    """
+    ids = df[id_column]
+    if len(ids) > 0:
+        # fast path for a grouped df: run lengths need no hashing of every row (slow for string ids)
+        # numpy compares object-backed strings fastest; arrow strings and categoricals compare natively
+        object_backed = ids.dtype == object or getattr(ids.dtype, "storage", None) == "python"
+        values = ids.to_numpy() if object_backed else ids.array
+        try:
+            starts = np.flatnonzero(np.asarray(values[1:] != values[:-1], dtype=bool)) + 1
+        except (TypeError, ValueError):  # a missing id in an NA dtype
+            starts = None
+        if starts is not None:
+            heads = ids.iloc[np.r_[0, starts]]
+            if not heads.hasnans and heads.is_unique:  # each id is one run, none missing
+                return np.diff(np.r_[0, starts, len(ids)]).tolist()
+    codes, _ = pd.factorize(ids, use_na_sentinel=False)
+    return np.bincount(codes).tolist()
 
 
 def infer_freq_from_df(

@@ -3,7 +3,6 @@ import numpy as np
 import warnings
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.preprocessing import StandardScaler, LabelEncoder
-from sentence_transformers import SentenceTransformer
 import logging
 
 logger = logging.getLogger(__name__)
@@ -26,6 +25,8 @@ class ContextTabPreprocessor(BaseEstimator, TransformerMixin):
     def __init__(self, model_name='all-MiniLM-L6-v2', regression_type='l2', num_regression_bins=16, task_type='classification'):
         self.scaler_ = StandardScaler()
         self.model_name_ = model_name
+        from sentence_transformers import SentenceTransformer
+
         self.embedding_model_ = SentenceTransformer(model_name)
         self.label_encoder_ = LabelEncoder()
         self.task_type = task_type
@@ -52,6 +53,8 @@ class ContextTabPreprocessor(BaseEstimator, TransformerMixin):
     def _ensure_embedding_model(self):
         """Reload the SentenceTransformer if it was dropped during serialization."""
         if self.embedding_model_ is None:
+            from sentence_transformers import SentenceTransformer
+
             self.embedding_model_ = SentenceTransformer(self.model_name_)
         return self.embedding_model_
 

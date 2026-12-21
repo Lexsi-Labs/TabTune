@@ -2,6 +2,7 @@
 
 Command groups load lazily so the CLI starts fast:
 
+* ``tabtune tabular ...``: tabular models (:mod:`tabtune.commands.tabular`)
 * ``tabtune timeseries ...``: time series models (:mod:`tabtune.TimeSeries.cli`)
 """
 
@@ -13,6 +14,9 @@ from collections.abc import Sequence
 __all__ = ["main"]
 
 _GROUPS = {
+    "tabular": (
+        "tabular models: list-models, info, fit, predict, plan, leaderboard, explain, doctor"
+    ),
     "timeseries": (
         "time series models: list-models, info, forecast, evaluate, anomalies, "
         "impute, embed, benchmark"
@@ -28,6 +32,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"  {name:<11} {text}")
         return 0
     group, rest = args[0], args[1:]
+    if group == "tabular":
+        from .commands.tabular import main as tabular_main
+
+        return tabular_main(rest)
     if group == "timeseries":
         from .TimeSeries.cli import main as timeseries_main
 

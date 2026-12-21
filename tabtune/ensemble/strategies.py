@@ -41,7 +41,16 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import KFold, StratifiedKFold
 
+from .._internal.experimental import experimental_notice
+from .._internal.probability import LOG_FLOOR as _LOG_FLOOR
+from .._internal.probability import log_probs as _log_probs
+
 logger = logging.getLogger(__name__)
+
+
+def _experimental(name: str, detail: str = "") -> None:
+    """One ``[ensemble] experimental: ...`` log line (called once per fit)."""
+    experimental_notice("ensemble", name, detail, logger=logger)
 
 
 _CLS_METRICS: Dict[str, Tuple[Any, bool]] = {
@@ -49,6 +58,9 @@ _CLS_METRICS: Dict[str, Tuple[Any, bool]] = {
     "log_loss": (log_loss, False),
     "f1_score": (lambda y, p: f1_score(y, p, average="weighted"), True),
 }
+
+#: Classification metrics computed on probabilities rather than labels.
+_PROBA_METRICS = ("log_loss",)
 
 _REG_METRICS: Dict[str, Tuple[Any, bool]] = {
     "mse": (mean_squared_error, False),
@@ -173,6 +185,218 @@ def _to_numpy(y: Any) -> np.ndarray:
     return np.asarray(y)
 
 
+# ---------------------------------------------------------------------------
+# Array-level helpers shared by the strategy classes
+# ---------------------------------------------------------------------------
+
+_PROB_EPS = 1e-15
+
+
+def _score_output(
+    metric: str,
+    metric_fn: Any,
+    y: np.ndarray,
+    output: np.ndarray,
+    task_type: str,
+) -> float:
+    """Score one model output with *metric*.
+
+    Probability metrics (``log_loss``) see the probabilities;
+    label metrics (accuracy, F1) see the argmax. ``y`` holds
+    probability-column indices.
+    """
+    if task_type == "classification" and output.ndim == 2:
+        # A member narrower than the label set cannot be scored. Check it here
+        # rather than rely on the metric raising: some scikit-learn releases
+        # return a score for log_loss when y holds a label outside ``labels``.
+        y_arr = np.asarray(y)
+        if y_arr.size and np.issubdtype(y_arr.dtype, np.number) and (
+            np.nanmax(y_arr) >= output.shape[1] or np.nanmin(y_arr) < 0
+        ):
+            raise ValueError(
+                f"output has {output.shape[1]} probability columns but y holds "
+                f"class index {int(np.nanmax(y_arr))}"
+            )
+        if metric in _PROBA_METRICS:
+            return float(metric_fn(y, output, labels=np.arange(output.shape[1])))
+        return float(metric_fn(y, _probas_to_preds(output)))
+    return float(metric_fn(y, output))
+
+
+def _finite_members(
+    model_outputs: Dict[str, np.ndarray], context: str
+) -> Dict[str, np.ndarray]:
+    """Drop members whose outputs contain NaN or infinite values (with a warning).
+
+    A non-finite member would otherwise be chosen by an ``argmin`` over
+    losses (NaN compares as smallest) or make an optimiser fail silently.
+    Raises ``ValueError`` when no member is left.
+    """
+    bad = [
+        name for name, arr in model_outputs.items()
+        if not np.all(np.isfinite(np.asarray(arr, dtype=float)))
+    ]
+    if not bad:
+        return model_outputs
+    if len(bad) == len(model_outputs):
+        raise ValueError(f"[{context}] every member output contains NaN or inf values.")
+    logger.warning(
+        "[%s] Dropping member(s) with NaN or inf outputs: %s", context, bad
+    )
+    return {k: v for k, v in model_outputs.items() if k not in bad}
+
+
+def _softmax_rows(z: np.ndarray) -> np.ndarray:
+    z = z - z.max(axis=1, keepdims=True)
+    e = np.exp(z)
+    return e / e.sum(axis=1, keepdims=True)
+
+
+def _stack_outputs(
+    model_outputs: Dict[str, np.ndarray], names: List[str]
+) -> np.ndarray:
+    """``(M, n, K)`` (classification) or ``(M, n)`` (regression) array."""
+    return np.stack([np.asarray(model_outputs[n], dtype=float) for n in names], axis=0)
+
+
+def _greedy_loss_counts(
+    P: np.ndarray,
+    y: np.ndarray,
+    metric: str,
+    ensemble_size: int,
+    with_replacement: bool = True,
+) -> np.ndarray:
+    """Caruana forward selection on a probability loss, vectorised over members.
+
+    ``P`` is ``(M, n, K)`` member probabilities and ``y`` column indices;
+    the loss is the log-loss of the averaged probabilities (``metric`` must be
+    ``"log_loss"``). Returns the ``(M,)`` selection counts. Candidates with a
+    non-finite loss are skipped.
+    """
+    if metric != "log_loss":
+        raise ValueError(f"unsupported loss {metric!r}")
+    M = P.shape[0]
+    counts = np.zeros(M, dtype=int)
+    rows = np.arange(P.shape[1])
+    # Only the true-class column matters for the arithmetic log-loss.
+    src = P[:, rows, y]  # (M, n)
+    run = np.zeros_like(src[0])
+    for k in range(max(int(ensemble_size), 0)):
+        avg = (run[None] + src) / (k + 1)
+        losses = -np.log(np.clip(avg, _PROB_EPS, None)).mean(axis=1)
+        if not with_replacement:
+            losses = np.where(counts > 0, np.inf, losses)
+        losses = np.where(np.isfinite(losses), losses, np.inf)
+        if not np.isfinite(losses).any():
+            break
+        j = int(np.argmin(losses))
+        counts[j] += 1
+        run = run + src[j]
+    return counts
+
+
+def ensemble_diagnostics(
+    model_outputs: Dict[str, np.ndarray],
+    y: Any,
+    weights: Optional[Dict[str, float]] = None,
+    task_type: str = "classification",
+) -> Dict[str, Any]:
+    """Exact ambiguity (diversity) decompositions of an ensemble's loss.
+
+    For each loss the combiner that matches it is used, so that
+    ``ensemble_loss == average_member_loss - diversity`` holds exactly
+    (Wood et al. 2023):
+
+    * squared error (regression): weighted arithmetic mean of predictions,
+      ``diversity = sum_m w_m (f_m - f_bar)^2``;
+    * Brier score (classification): weighted arithmetic mean of probability
+      vectors, ``diversity = sum_m w_m ||p_m - p_bar||^2``;
+    * log-loss (classification): normalised weighted geometric mean,
+      ``diversity = sum_m w_m KL(q || p_m)``.
+
+    Parameters
+    ----------
+    model_outputs : dict[str, ndarray]
+        Member probabilities ``(n, K)`` or predictions ``(n,)``.
+    y : array-like
+        Probability-column indices (classification) or targets.
+    weights : dict[str, float] or None
+        Combination weights (normalised here); uniform when ``None``.
+    task_type : str
+        ``"classification"`` or ``"regression"``.
+
+    Returns
+    -------
+    dict
+        One entry per loss (``"log_loss"`` and ``"brier"``, or
+        ``"squared_error"``), each with ``average_member_loss``,
+        ``diversity``, ``ensemble_loss`` and ``residual`` (the identity's
+        numerical error); plus ``member_losses``, ``weights`` and, for
+        classification, ``disagreement_rate`` (share of rows on which the
+        members' argmax labels are not all equal).
+    """
+    _validate_model_outputs(model_outputs, context="ensemble_diagnostics")
+    names = list(model_outputs.keys())
+    if weights is None:
+        w = np.full(len(names), 1.0 / len(names))
+    else:
+        w = np.array([float(weights.get(n, 0.0)) for n in names])
+        if w.sum() <= 0:
+            raise ValueError("weights must have a positive sum.")
+        w = w / w.sum()
+    P = _stack_outputs(model_outputs, names)
+    y = _to_numpy(y)
+    out: Dict[str, Any] = {"weights": dict(zip(names, w.tolist()))}
+    if task_type == "classification":
+        y = _labels_to_column_indices(y, P.shape[2])
+        rows = np.arange(P.shape[1])
+        onehot = np.eye(P.shape[2])[y]
+        # Brier with the arithmetic pool.
+        pbar = np.tensordot(w, P, axes=1)
+        mem_b = ((P - onehot[None]) ** 2).sum(axis=2).mean(axis=1)
+        div_b = float(np.tensordot(w, ((P - pbar[None]) ** 2).sum(axis=2).mean(axis=1), axes=1))
+        ens_b = float(((pbar - onehot) ** 2).sum(axis=1).mean())
+        avg_b = float(w @ mem_b)
+        # Log-loss with the normalised geometric pool.
+        L = _log_probs(P)
+        z = np.tensordot(w, L, axes=1)
+        zmax = z.max(axis=1, keepdims=True)
+        logq = z - zmax - np.log(np.exp(z - zmax).sum(axis=1, keepdims=True))
+        q = np.exp(logq)
+        mem_l = -L[:, rows, y].mean(axis=1)
+        kl = (q[None] * (logq[None] - L)).sum(axis=2).mean(axis=1)
+        div_l = float(w @ kl)
+        ens_l = float(-logq[rows, y].mean())
+        avg_l = float(w @ mem_l)
+        labels = P.argmax(axis=2)
+        out["log_loss"] = {
+            "average_member_loss": avg_l, "diversity": div_l,
+            "ensemble_loss": ens_l, "residual": ens_l - (avg_l - div_l),
+        }
+        out["brier"] = {
+            "average_member_loss": avg_b, "diversity": div_b,
+            "ensemble_loss": ens_b, "residual": ens_b - (avg_b - div_b),
+        }
+        out["member_losses"] = {
+            n: {"log_loss": float(a), "brier": float(b)}
+            for n, a, b in zip(names, mem_l, mem_b)
+        }
+        out["disagreement_rate"] = float(np.mean((labels != labels[:1]).any(axis=0)))
+    else:
+        y = y.astype(float)
+        fbar = w @ P
+        mem = ((P - y[None]) ** 2).mean(axis=1)
+        div = float(w @ ((P - fbar[None]) ** 2).mean(axis=1))
+        ens = float(((fbar - y) ** 2).mean())
+        avg = float(w @ mem)
+        out["squared_error"] = {
+            "average_member_loss": avg, "diversity": div,
+            "ensemble_loss": ens, "residual": ens - (avg - div),
+        }
+        out["member_losses"] = {n: {"squared_error": float(m)} for n, m in zip(names, mem)}
+    return out
+
+
 class WeightedAveraging:
     """Combine model outputs via weighted averaging.
 
@@ -188,12 +412,22 @@ class WeightedAveraging:
     For classification the strategy averages probability matrices; for
     regression it averages point predictions.
 
+    Experimental (classification, ``weight_scheme="uniform"`` only):
+    ``pooling="geometric"`` averages the members' log-probabilities
+    (normalised geometric mean, i.e. averaging logits) instead of their
+    probabilities and then fits one temperature on the validation rows. It
+    uses the pooling of :mod:`tabtune.scale` and the temperature fit of
+    :class:`tabtune.uncertainty.Recalibrator`.
+
     Parameters
     ----------
     task_type : str
         ``"classification"`` or ``"regression"``.
     weight_scheme : str
         ``"uniform"``, ``"performance"`` (default), or ``"inverse_error"``.
+    pooling : str
+        ``"arithmetic"`` (default) or ``"geometric"`` (experimental; needs
+        ``weight_scheme="uniform"``).
 
     Attributes
     ----------
@@ -201,12 +435,15 @@ class WeightedAveraging:
         Normalised per-model weights (available after :meth:`fit`).
     model_names_ : list[str] | None
         Model identifiers in insertion order.
+    temperature_ : float
+        Temperature applied after geometric pooling (1.0 otherwise).
     """
 
     def __init__(
         self,
         task_type: str = "classification",
         weight_scheme: str = "performance",
+        pooling: str = "arithmetic",
     ) -> None:
         if task_type not in ("classification", "regression"):
             raise ValueError(
@@ -218,10 +455,24 @@ class WeightedAveraging:
                 f"weight_scheme must be 'uniform', 'performance', or "
                 f"'inverse_error', got '{weight_scheme}'."
             )
+        if pooling not in ("arithmetic", "geometric"):
+            raise ValueError(
+                f"pooling must be 'arithmetic' or 'geometric', got '{pooling}'."
+            )
+        if pooling == "geometric" and (
+            task_type != "classification" or weight_scheme != "uniform"
+        ):
+            raise ValueError(
+                "pooling='geometric' is for classification with "
+                "weight_scheme='uniform' only (with fitted weights it lost to "
+                "arithmetic pooling)."
+            )
         self.task_type = task_type
         self.weight_scheme = weight_scheme
+        self.pooling = pooling
         self.weights_: Optional[Dict[str, float]] = None
         self.model_names_: Optional[List[str]] = None
+        self.temperature_: float = 1.0
 
     def fit(
         self,
@@ -250,8 +501,14 @@ class WeightedAveraging:
         self
         """
         _validate_model_outputs(model_outputs, context="WeightedAveraging.fit")
+        model_outputs = _finite_members(model_outputs, "WeightedAveraging")
         self.model_names_ = list(model_outputs.keys())
         y_val = _to_numpy(y_val)
+        self.temperature_ = 1.0
+        if self.pooling == "geometric":
+            if weights is not None:
+                raise ValueError("pooling='geometric' uses uniform weights; drop weights=.")
+            return self._fit_geometric(model_outputs, y_val)
         if weights is not None:
             missing = set(self.model_names_) - set(weights.keys())
             if missing:
@@ -275,19 +532,28 @@ class WeightedAveraging:
 
         metric_fn, higher_is_better = _get_metric_fn(metric, self.task_type)
         scores: Dict[str, float] = {}
+        failed: List[str] = []
         for name, output in model_outputs.items():
             try:
-                if self.task_type == "classification" and output.ndim == 2:
-                    preds = _probas_to_preds(output)
-                    scores[name] = float(metric_fn(y_val, preds))
-                else:
-                    scores[name] = float(metric_fn(y_val, output))
+                scores[name] = _score_output(
+                    metric, metric_fn, y_val, output, self.task_type
+                )
+                if not np.isfinite(scores[name]):
+                    raise ValueError(f"non-finite score {scores[name]}")
             except Exception as exc:
                 logger.warning(
                     "[WeightedAveraging] Could not score model '%s': %s. "
                     "Assigning zero weight.", name, exc,
                 )
-                scores[name] = 0.0
+                failed.append(name)
+        if not scores or len(failed) == len(model_outputs):
+            n = len(self.model_names_)
+            self.weights_ = {k: 1.0 / n for k in self.model_names_}
+            logger.warning(
+                "[WeightedAveraging] No model could be scored; uniform weights."
+            )
+            return self
+        scores = {k: v for k, v in scores.items() if k not in failed}
 
         if self.weight_scheme == "inverse_error":
             eps = 1e-6
@@ -300,7 +566,12 @@ class WeightedAveraging:
                 max_score = max(scores.values()) + 1e-8
                 raw = {k: max_score - v for k, v in scores.items()}
             else:
-                raw = dict(scores)
+                # Scores such as r2 can be negative; a negative weight would
+                # flip that model's contribution, so clip at zero.
+                raw = {k: max(v, 0.0) for k, v in scores.items()}
+        raw.update({k: 0.0 for k in failed})
+        if sum(raw.values()) <= 0:
+            raw = {k: (0.0 if k in failed else 1.0) for k in raw}
 
         total = sum(raw.values()) + 1e-10
         self.weights_ = {k: v / total for k, v in raw.items()}
@@ -308,6 +579,30 @@ class WeightedAveraging:
             "[WeightedAveraging] Weights (%s): %s",
             self.weight_scheme, self.weights_,
         )
+        return self
+
+    def _geometric(self, model_outputs: Dict[str, np.ndarray]) -> np.ndarray:
+        from ..scale._aggregate import pool
+
+        names = [n for n in self.model_names_ if n in model_outputs]
+        if not names:
+            raise RuntimeError("[WeightedAveraging] No valid model outputs to combine.")
+        pooled, _ = pool(_stack_outputs(model_outputs, names), pooling="geometric",
+                         floor=_LOG_FLOOR)
+        return pooled
+
+    def _fit_geometric(
+        self, model_outputs: Dict[str, np.ndarray], y_val: np.ndarray
+    ) -> "WeightedAveraging":
+        from ..uncertainty._scaling import fit_temperature
+
+        _experimental("WeightedAveraging(pooling='geometric')")
+        n = len(self.model_names_)
+        self.weights_ = {k: 1.0 / n for k in self.model_names_}
+        pooled = self._geometric(model_outputs)
+        y_idx = _labels_to_column_indices(y_val, pooled.shape[1])
+        self.temperature_, _ = fit_temperature(pooled, y_idx)
+        logger.info("[WeightedAveraging] geometric pool: T=%.4f", self.temperature_)
         return self
 
     def predict_proba(self, model_outputs: Dict[str, np.ndarray]) -> np.ndarray:
@@ -320,6 +615,10 @@ class WeightedAveraging:
         if self.weights_ is None:
             raise RuntimeError("Strategy not fitted. Call fit() first.")
         _validate_model_outputs(model_outputs, context="WeightedAveraging.predict_proba")
+        if getattr(self, "pooling", "arithmetic") == "geometric":
+            from ..uncertainty._scaling import apply_temperature
+
+            return apply_temperature(self._geometric(model_outputs), self.temperature_)
         combined: Optional[np.ndarray] = None
         for name in self.model_names_:
             if name not in model_outputs:
@@ -357,7 +656,12 @@ class GreedyEnsembleSelection:
     is added.  Because selection is *with replacement*, a model can be
     picked multiple times, giving it higher effective weight.
 
-    
+    ``metric="log_loss"`` scores the averaged probabilities (before 0.2.5
+    it was computed on argmax labels and crashed for multiclass); it is the
+    recommended metric for
+    probabilistic outputs (it never lost to the default ``"accuracy"`` in
+    testing). Members whose outputs contain NaN or inf values are dropped
+    with a warning.
 
     Parameters
     ----------
@@ -368,6 +672,7 @@ class GreedyEnsembleSelection:
     metric : str or None
         Validation metric to maximise / minimise. If omitted or ``None``,
         defaults to ``"accuracy"`` for classification and ``"r2"`` for regression.
+        ``"log_loss"`` and ``"f1_score"`` are also accepted for classification.
     with_replacement : bool
         If ``True`` (default) a model can be selected more than once.
 
@@ -376,7 +681,8 @@ class GreedyEnsembleSelection:
     weights_ : dict[str, float] | None
         Normalised per-model weights derived from selection counts.
     selection_history_ : list[tuple[str, float]]
-        ``(model_name, ensemble_score)`` at each iteration.
+        ``(model_name, ensemble_score)`` at each iteration (label and
+        regression metrics).
     """
 
     def __init__(
@@ -403,43 +709,25 @@ class GreedyEnsembleSelection:
         self.model_names_: Optional[List[str]] = None
         self.selection_history_: List[Tuple[str, float]] = []
 
-    def fit(
-        self,
-        model_outputs: Dict[str, np.ndarray],
-        y_val: np.ndarray,
-    ) -> "GreedyEnsembleSelection":
-        """Greedily select models to maximise validation performance.
-
-        Parameters
-        ----------
-        model_outputs : dict[str, ndarray]
-        y_val : array-like of shape ``(n,)``
-
-        Returns
-        -------
-        self
-        """
-        _validate_model_outputs(
-            model_outputs, min_models=1, context="GreedyEnsembleSelection.fit"
-        )
-        self.model_names_ = list(model_outputs.keys())
-        y_val = _to_numpy(y_val)
+    def _counts_legacy(
+        self, model_outputs: Dict[str, np.ndarray], y_val: np.ndarray
+    ) -> np.ndarray:
+        """Plain selection through ``metric_fn`` (any registered metric)."""
         metric_fn, higher_is_better = _get_metric_fn(self.metric, self.task_type)
-
         selected: List[str] = []
         self.selection_history_ = []
-
         is_cls_proba = (
             self.task_type == "classification"
             and next(iter(model_outputs.values())).ndim == 2
         )
-
         running_sum: Optional[np.ndarray] = None
         n_selected = 0
 
         def _score(avg: np.ndarray) -> float:
             if is_cls_proba:
-                return float(metric_fn(y_val, _probas_to_preds(avg)))
+                return _score_output(
+                    self.metric, metric_fn, y_val, avg, self.task_type
+                )
             return float(metric_fn(y_val, avg))
 
         for step in range(self.ensemble_size):
@@ -492,9 +780,58 @@ class GreedyEnsembleSelection:
                     self.metric, best_score, best_name,
                 )
         counts = Counter(selected)
-        total = sum(counts.values())
+        return np.array([counts.get(n, 0) for n in self.model_names_], dtype=float)
+
+    def fit(
+        self,
+        model_outputs: Dict[str, np.ndarray],
+        y_val: np.ndarray,
+    ) -> "GreedyEnsembleSelection":
+        """Greedily select models to maximise validation performance.
+
+        Parameters
+        ----------
+        model_outputs : dict[str, ndarray]
+        y_val : array-like of shape ``(n,)``
+            Classification: probability-column indices.
+
+        Returns
+        -------
+        self
+        """
+        _validate_model_outputs(
+            model_outputs, min_models=1, context="GreedyEnsembleSelection.fit"
+        )
+        model_outputs = _finite_members(model_outputs, "GreedyEnsembleSelection")
+        self.model_names_ = list(model_outputs.keys())
+        y_val = _to_numpy(y_val)
+        _get_metric_fn(self.metric, self.task_type)
+        self.selection_history_ = []
+
+        first = next(iter(model_outputs.values()))
+        if (
+            self.metric in _PROBA_METRICS
+            and self.task_type == "classification"
+            and first.ndim == 2
+        ):
+            P = _stack_outputs(model_outputs, self.model_names_)
+            y_idx = _labels_to_column_indices(y_val, P.shape[2])
+            counts = _greedy_loss_counts(
+                P, y_idx, self.metric, self.ensemble_size, self.with_replacement
+            ).astype(float)
+        else:
+            counts = self._counts_legacy(model_outputs, y_val)
+
+        total = float(np.sum(counts))
+        if total <= 0:
+            logger.warning(
+                "[GreedyEnsembleSelection] No model could be selected; "
+                "using uniform weights."
+            )
+            counts = np.ones(len(self.model_names_))
+            total = float(len(self.model_names_))
         self.weights_ = {
-            name: counts.get(name, 0) / total for name in self.model_names_
+            name: float(counts[i]) / total for i, name in enumerate(self.model_names_)
         }
         logger.info("[GreedyEnsembleSelection] Final weights: %s", self.weights_)
         if self.selection_history_:
@@ -519,6 +856,8 @@ class GreedyEnsembleSelection:
 
     def predict(self, model_outputs: Dict[str, np.ndarray]) -> np.ndarray:
         """Return class labels (classification) or point estimates (regression)."""
+        if self.weights_ is None:
+            raise RuntimeError("Strategy not fitted. Call fit() first.")
         if self.task_type == "classification":
             return _probas_to_preds(self.predict_proba(model_outputs))
         combined: Optional[np.ndarray] = None
@@ -529,6 +868,110 @@ class GreedyEnsembleSelection:
         if combined is None:
             raise RuntimeError("[GreedyEnsembleSelection] No outputs to combine.")
         return combined
+
+
+class SimplexStacker:
+    """Convex combination of members fitted on validation loss.
+
+    Classification (log-linear): ``p ∝ exp(sum_m v_m log p_m)`` with
+    ``v_m >= 0``, i.e. simplex weights ``w = v / sum(v)`` on the members'
+    log-probabilities plus one global temperature ``T = 1 / sum(v)``. The
+    negative log-likelihood is convex in ``v``, so L-BFGS-B finds the global
+    optimum. Regression: weights on the simplex minimising squared error.
+
+    Takes the stacked meta-feature matrix of :class:`StackingEnsemble`
+    (``n_members`` blocks of equal width). Non-finite inputs raise
+    ``ValueError`` (the optimiser would otherwise fail silently).
+    """
+
+    def __init__(self, n_members: int, task_type: str = "classification") -> None:
+        self.n_members = n_members
+        self.task_type = task_type
+        self.coef_: Optional[np.ndarray] = None
+        self.weights_: Optional[np.ndarray] = None
+        self.temperature_: float = 1.0
+
+    def _blocks(self, X: np.ndarray) -> np.ndarray:
+        X = np.asarray(X, dtype=float)
+        n, d = X.shape
+        if d % self.n_members:
+            raise ValueError(
+                f"{d} meta-features do not split into {self.n_members} members."
+            )
+        return X.reshape(n, self.n_members, d // self.n_members)
+
+    def fit(self, X: np.ndarray, y: np.ndarray) -> "SimplexStacker":
+        from scipy.optimize import minimize as _minimize
+
+        B = self._blocks(X)
+        if not np.all(np.isfinite(B)):
+            raise ValueError("SimplexStacker: member outputs contain NaN or inf values.")
+        M = self.n_members
+        if self.task_type == "classification":
+            L = _log_probs(B)  # (n, M, K)
+            y = _labels_to_column_indices(_to_numpy(y), L.shape[2])
+            rows = np.arange(len(y))
+            Ly = L[rows, :, y]  # (n, M)
+
+            def _f(v: np.ndarray) -> Tuple[float, np.ndarray]:
+                z = np.einsum("nmk,m->nk", L, v)
+                zmax = z.max(axis=1, keepdims=True)
+                e = np.exp(z - zmax)
+                se = e.sum(axis=1, keepdims=True)
+                lse = (np.log(se) + zmax)[:, 0]
+                s_ = e / se
+                f = float(np.mean(lse - Ly @ v))
+                g = np.einsum("nk,nmk->m", s_, L) / len(y) - Ly.mean(axis=0)
+                return f, g
+
+            res = _minimize(
+                _f, np.full(M, 1.0 / M), jac=True, method="L-BFGS-B",
+                bounds=[(0.0, 100.0)] * M,
+            )
+            if not res.success:
+                logger.warning("[SimplexStacker] optimiser: %s", res.message)
+            v = np.maximum(res.x, 0.0)
+            if v.sum() <= 0:
+                v = np.full(M, 1.0 / M)
+            self.coef_ = v
+            self.weights_ = v / v.sum()
+            self.temperature_ = float(1.0 / v.sum())
+        else:
+            y = _to_numpy(y).astype(float)
+            # Standardise so the solver's tolerances do not depend on the
+            # target's units (weights are scale-invariant).
+            loc = float(np.mean(y))
+            scale = float(np.std(y)) or 1.0
+            F = (B[:, :, 0] - loc) / scale
+            y = (y - loc) / scale
+            cons = ({"type": "eq", "fun": lambda w: w.sum() - 1.0,
+                     "jac": lambda w: np.ones_like(w)},)
+
+            def _f(w: np.ndarray) -> Tuple[float, np.ndarray]:
+                r = F @ w - y
+                return float(np.mean(r ** 2)), 2.0 * F.T @ r / len(y)
+
+            res = _minimize(
+                _f, np.full(M, 1.0 / M), jac=True, method="SLSQP",
+                bounds=[(0.0, 1.0)] * M, constraints=cons,
+                options={"ftol": 1e-12, "maxiter": 500},
+            )
+            w = np.clip(res.x, 0.0, None)
+            w = w / w.sum() if w.sum() > 0 else np.full(M, 1.0 / M)
+            self.coef_ = w
+            self.weights_ = w
+        return self
+
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+        if self.task_type != "classification":
+            raise AttributeError("predict_proba is for classification only.")
+        L = _log_probs(self._blocks(X))
+        return _softmax_rows(np.einsum("nmk,m->nk", L, self.coef_))
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        if self.task_type == "classification":
+            return self.predict_proba(X).argmax(axis=1)
+        return self._blocks(X)[:, :, 0] @ self.coef_
 
 
 class StackingEnsemble:
@@ -542,7 +985,10 @@ class StackingEnsemble:
     ----------
     meta_learner : str
         ``"lr"`` (LogisticRegression / Ridge), ``"gbdt"`` (LightGBM, falls
-        back to sklearn GBT), or ``"mlp"`` (MLPClassifier / MLPRegressor).
+        back to sklearn GBT), ``"mlp"`` (MLPClassifier / MLPRegressor), or
+        ``"simplex"`` (experimental; :class:`SimplexStacker`: simplex weights
+        on member log-probabilities plus one temperature; simplex weights on
+        predictions for regression).
     task_type : str
     n_folds : int
         Number of CV folds for OOF generation (used externally by
@@ -564,9 +1010,9 @@ class StackingEnsemble:
         n_folds: int = 5,
         use_original_features: bool = False,
     ) -> None:
-        if meta_learner not in ("lr", "gbdt", "mlp"):
+        if meta_learner not in ("lr", "gbdt", "mlp", "simplex"):
             raise ValueError(
-                f"meta_learner must be 'lr', 'gbdt', or 'mlp', "
+                f"meta_learner must be 'lr', 'gbdt', 'mlp', or 'simplex', "
                 f"got '{meta_learner}'."
             )
         if task_type not in ("classification", "regression"):
@@ -574,15 +1020,23 @@ class StackingEnsemble:
                 f"task_type must be 'classification' or 'regression', "
                 f"got '{task_type}'."
             )
+        if meta_learner == "simplex" and use_original_features:
+            raise ValueError(
+                "meta_learner='simplex' combines member outputs only; "
+                "use_original_features must be False."
+            )
         self.meta_learner = meta_learner
         self.task_type = task_type
         self.n_folds = n_folds
         self.use_original_features = use_original_features
         self.meta_model_: Any = None
         self.model_names_: Optional[List[str]] = None
+        self.n_classes_: Optional[int] = None
 
     def _build_meta_model(self, n_features: int) -> Any:
         """Instantiate the meta-learner."""
+        if self.meta_learner == "simplex":
+            return SimplexStacker(len(self.model_names_), task_type=self.task_type)
         if self.task_type == "classification":
             if self.meta_learner == "lr":
                 from sklearn.linear_model import LogisticRegression
@@ -661,10 +1115,18 @@ class StackingEnsemble:
         self
         """
         _validate_model_outputs(model_outputs, context="StackingEnsemble.fit")
+        if self.meta_learner == "simplex":
+            _experimental("StackingEnsemble(meta_learner='simplex')")
+            model_outputs = _finite_members(model_outputs, "StackingEnsemble")
         self.model_names_ = list(model_outputs.keys())
         y_val = _to_numpy(y_val)
         meta_X = self._build_meta_features(model_outputs, X_original)
         self.meta_model_ = self._build_meta_model(meta_X.shape[1])
+        first = next(iter(model_outputs.values()))
+        self.n_classes_ = (
+            int(first.shape[1])
+            if self.task_type == "classification" and first.ndim == 2 else None
+        )
 
         try:
             self.meta_model_.fit(meta_X, y_val)
@@ -690,8 +1152,30 @@ class StackingEnsemble:
             raise RuntimeError("Strategy not fitted. Call fit() first.")
         meta_X = self._build_meta_features(model_outputs, X_original)
         if hasattr(self.meta_model_, "predict_proba"):
-            return self.meta_model_.predict_proba(meta_X)
+            proba = np.asarray(self.meta_model_.predict_proba(meta_X))
+            return self._align_meta_proba(proba)
         return self.meta_model_.predict(meta_X)
+
+    def _align_meta_proba(self, proba: np.ndarray) -> np.ndarray:
+        """Scatter meta-learner columns to the members' class columns.
+
+        A meta-learner fitted on labels that lack some classes returns one
+        column per class it saw (its ``classes_``); the members return one
+        per class of the task. Missing classes get probability 0.
+        """
+        k = getattr(self, "n_classes_", None)
+        classes = getattr(self.meta_model_, "classes_", None)
+        if k is None or classes is None or proba.shape[1] == k:
+            return proba
+        try:
+            cols = np.asarray(classes).astype(int)
+        except (TypeError, ValueError):
+            return proba
+        if cols.min() < 0 or cols.max() >= k:
+            return proba
+        out = np.zeros((proba.shape[0], k))
+        out[:, cols] = proba
+        return out
 
     def predict(
         self,
@@ -715,25 +1199,44 @@ class TemperatureScaledBlending:
     After calibration the models are combined with uniform weights.  For
     regression, the strategy falls back to :class:`WeightedAveraging`.
 
+    Experimental: with ``mode="pool_then_calibrate"`` the order is reversed:
+    the members are averaged uniformly first and one temperature is fitted
+    on the pooled probabilities (averaging calibrated members does not give
+    a calibrated pool; Wu & Gales 2021). The temperature fit is the one of
+    :class:`tabtune.uncertainty.Recalibrator`.
+
     Parameters
     ----------
     task_type : str
+    mode : str
+        ``"per_model"`` (default: calibrate each member, then average) or
+        ``"pool_then_calibrate"`` (experimental).
 
     Attributes
     ----------
     temperatures_ : dict[str, float]
-        Learned temperatures per model.
+        Learned temperatures per model (all 1.0 in ``pool_then_calibrate``).
+    temperature_ : float
+        Temperature applied to the pool (1.0 in ``per_model`` mode).
     weights_ : dict[str, float]
         Combination weights (uniform after calibration).
     """
 
-    def __init__(self, task_type: str = "classification") -> None:
+    def __init__(
+        self, task_type: str = "classification", mode: str = "per_model"
+    ) -> None:
         if task_type not in ("classification", "regression"):
             raise ValueError(
                 f"task_type must be 'classification' or 'regression', "
                 f"got '{task_type}'."
             )
+        if mode not in ("per_model", "pool_then_calibrate"):
+            raise ValueError(
+                f"mode must be 'per_model' or 'pool_then_calibrate', got '{mode}'."
+            )
         self.task_type = task_type
+        self.mode = mode
+        self.temperature_: float = 1.0
         self.temperatures_: Dict[str, float] = {}
         self.weights_: Optional[Dict[str, float]] = None
         self.model_names_: Optional[List[str]] = None
@@ -755,10 +1258,12 @@ class TemperatureScaledBlending:
         logits = np.log(np.clip(probas, 1e-10, 1.0))
         y_int = y.astype(int)
 
+        labels = np.arange(probas.shape[1])
+
         def _nll(log_T: np.ndarray) -> float:
             T = float(np.exp(log_T[0]))
             scaled = sp_softmax(logits / T, axis=1)
-            return float(log_loss(y_int, scaled))
+            return float(log_loss(y_int, scaled, labels=labels))
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -804,6 +1309,9 @@ class TemperatureScaledBlending:
             self.weights_ = wa.weights_
             return self
 
+        if self.mode == "pool_then_calibrate":
+            return self._fit_pooled(model_outputs, y_val)
+
         for name, probas in model_outputs.items():
             if probas.ndim == 2:
                 try:
@@ -823,10 +1331,35 @@ class TemperatureScaledBlending:
         self.weights_ = {name: 1.0 / n for name in self.model_names_}
         return self
 
+    def _fit_pooled(
+        self, model_outputs: Dict[str, np.ndarray], y_val: np.ndarray
+    ) -> "TemperatureScaledBlending":
+        from ..uncertainty._scaling import fit_temperature
+
+        _experimental("TemperatureScaledBlending(mode='pool_then_calibrate')")
+        model_outputs = _finite_members(model_outputs, "TempScaled")
+        self.model_names_ = list(model_outputs.keys())
+        n = len(self.model_names_)
+        self.temperatures_ = {name: 1.0 for name in self.model_names_}
+        self.weights_ = {name: 1.0 / n for name in self.model_names_}
+        pooled = self._combine(model_outputs)
+        y_idx = _labels_to_column_indices(y_val, pooled.shape[1])
+        self.temperature_, _ = fit_temperature(pooled, y_idx)
+        logger.info("[TempScaled] pooled: T=%.4f", self.temperature_)
+        return self
+
     def predict_proba(self, model_outputs: Dict[str, np.ndarray]) -> np.ndarray:
         """Combine temperature-calibrated probability matrices."""
         if self.weights_ is None:
             raise RuntimeError("Strategy not fitted. Call fit() first.")
+        combined = self._combine(model_outputs)
+        if self.mode == "pool_then_calibrate":
+            from ..uncertainty._scaling import apply_temperature
+
+            return apply_temperature(combined, self.temperature_)
+        return combined
+
+    def _combine(self, model_outputs: Dict[str, np.ndarray]) -> np.ndarray:
         combined: Optional[np.ndarray] = None
         for name in self.model_names_:
             if name not in model_outputs:
@@ -877,6 +1410,11 @@ class CascadeStackingEnsemble:
     task_type : str
     random_state : int
         Seed for K-fold splitting reproducibility.
+    metric : str or None
+        Metric of the final GES. ``None`` (default) keeps the historical
+        rule: accuracy for classification, squared error for regression
+        (``"r2"``, ``"mse"`` and ``"rmse"`` select identically). Any
+        metric of :class:`GreedyEnsembleSelection` is accepted.
 
     Attributes
     ----------
@@ -894,6 +1432,7 @@ class CascadeStackingEnsemble:
         ges_size: int = 50,
         task_type: str = "classification",
         random_state: int = 42,
+        metric: Optional[str] = None,
     ) -> None:
         if n_levels < 1:
             raise ValueError("n_levels must be >= 1.")
@@ -909,6 +1448,9 @@ class CascadeStackingEnsemble:
         self.ges_size = ges_size
         self.task_type = task_type
         self.random_state = random_state
+        if metric is not None:
+            _get_metric_fn(metric, task_type)
+        self.metric = metric
         self.weights_: Optional[Dict[str, float]] = None
         self.model_names_: Optional[List[str]] = None
         self.level_info_: List[Dict[str, Any]] = []
@@ -921,6 +1463,7 @@ class CascadeStackingEnsemble:
         y_val: np.ndarray,
         ensemble_size: int = 50,
         task_type: str = "classification",
+        metric: Optional[str] = None,
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Apply GES over a list of prediction blocks.
 
@@ -943,6 +1486,14 @@ class CascadeStackingEnsemble:
             val_blocks = [b.ravel() if b.ndim > 1 else b for b in val_blocks]
             test_blocks = [b.ravel() if b.ndim > 1 else b for b in test_blocks]
 
+        legacy = metric is None or (is_reg and metric in ("r2", "mse", "rmse")) or (
+            not is_reg and metric == "accuracy"
+        )
+        if not legacy:
+            metric_fn, higher_is_better = _get_metric_fn(metric, task_type)
+            sign = 1.0 if higher_is_better else -1.0
+            task = "regression" if is_reg else "classification"
+
         counts = np.zeros(n_cands, dtype=int)
         running_sum = np.zeros_like(val_blocks[0], dtype=float)
         n_selected = 0
@@ -951,7 +1502,14 @@ class CascadeStackingEnsemble:
             best_score, best_k = -np.inf, -1
             for k in range(n_cands):
                 candidate = (running_sum + val_blocks[k]) / (n_selected + 1)
-                if is_reg:
+                if not legacy:
+                    try:
+                        score = sign * _score_output(metric, metric_fn, y_val, candidate, task)
+                    except Exception:
+                        continue
+                    if not np.isfinite(score):
+                        continue
+                elif is_reg:
                     score = -float(mean_squared_error(y_val, candidate))
                 else:
                     score = float(accuracy_score(y_val, candidate.argmax(axis=1)))
@@ -1039,7 +1597,7 @@ class CascadeStackingEnsemble:
 
         _, _, ges_weights = self._greedy_select_blocks(
             val_blocks, val_blocks, y_val, self.ges_size,
-            task_type=self.task_type,
+            task_type=self.task_type, metric=getattr(self, "metric", None),
         )
 
         self.weights_ = {
@@ -1275,6 +1833,134 @@ class RandomInitEnsemble:
             return _probas_to_preds(probas)
         return probas
 
+
+class QuantileAveraging:
+    """Experimental: combine members' predictive quantiles level by level.
+
+    Quantile averaging ("Vincentization") gives the quantile function
+    ``Q(tau) = sum_m w_m Q_m(tau)``. The simplex weights ``w`` minimise the
+    validation pinball loss summed over the levels (a CRPS approximation)
+    and are found exactly by linear programming. The result is sorted per
+    row so that quantiles never cross. Works on arrays; ``TabularEnsemble``
+    does not collect member quantiles.
+
+    The linear program has ``M + 2 n L`` variables, so its cost is bounded:
+    at most :attr:`MAX_LEVELS` quantile levels, and at most ``max_rows``
+    validation rows (a seeded subsample is used above that).
+
+    Parameters
+    ----------
+    max_rows : int
+        Row cap for the weight fit (default 2000).
+    random_state : int
+        Seed of the row subsample.
+
+    Attributes
+    ----------
+    weights_ : dict[str, float]
+    levels_ : ndarray
+    """
+
+    #: Largest number of quantile levels accepted by :meth:`fit`.
+    MAX_LEVELS = 5
+
+    def __init__(self, max_rows: int = 2000, random_state: int = 0) -> None:
+        if int(max_rows) < 1:
+            raise ValueError("max_rows must be >= 1.")
+        self.max_rows = int(max_rows)
+        self.random_state = random_state
+        self.weights_: Optional[Dict[str, float]] = None
+        self.levels_: Optional[np.ndarray] = None
+        self.model_names_: Optional[List[str]] = None
+
+    def fit(
+        self,
+        member_quantiles: Dict[str, np.ndarray],
+        y_val: Any,
+        levels: Any,
+    ) -> "QuantileAveraging":
+        """Fit the weights.
+
+        Parameters
+        ----------
+        member_quantiles : dict[str, ndarray]
+            ``(n, L)`` quantile predictions per member, columns at ``levels``.
+        y_val : array-like of shape ``(n,)``
+        levels : array-like of shape ``(L,)``
+            Quantile levels in ``(0, 1)``; ``L <= MAX_LEVELS``.
+
+        Raises
+        ------
+        ValueError
+            On more than ``MAX_LEVELS`` levels, levels outside ``(0, 1)``,
+            mismatched shapes, or NaN / inf quantiles or targets.
+        """
+        _validate_model_outputs(member_quantiles, context="QuantileAveraging.fit")
+        _experimental("QuantileAveraging")
+        self.model_names_ = list(member_quantiles.keys())
+        self.levels_ = np.asarray(levels, dtype=float).ravel()
+        L = len(self.levels_)
+        if L < 1 or L > self.MAX_LEVELS:
+            raise ValueError(
+                f"QuantileAveraging takes 1..{self.MAX_LEVELS} quantile levels, got {L}."
+            )
+        if np.any((self.levels_ <= 0) | (self.levels_ >= 1)):
+            raise ValueError("quantile levels must lie in (0, 1).")
+        Q = _stack_outputs(member_quantiles, self.model_names_)  # (M, n, L)
+        if Q.ndim != 3 or Q.shape[2] != L:
+            raise ValueError("member quantiles must be (n, L) with L == len(levels).")
+        y = _to_numpy(y_val).astype(float)
+        if len(y) != Q.shape[1]:
+            raise ValueError("y_val and the member quantiles have different row counts.")
+        if not (np.all(np.isfinite(Q)) and np.all(np.isfinite(y))):
+            raise ValueError("QuantileAveraging: quantiles or targets contain NaN or inf.")
+        M = Q.shape[0]
+        if M == 1:
+            w = np.ones(1)
+        else:
+            if Q.shape[1] > self.max_rows:
+                rows = np.random.default_rng(self.random_state).choice(
+                    Q.shape[1], self.max_rows, replace=False
+                )
+                Q, y = Q[:, np.sort(rows)], y[np.sort(rows)]
+            w = self._lp_weights(Q, y)
+        self.weights_ = dict(zip(self.model_names_, w.tolist()))
+        return self
+
+    def _lp_weights(self, Q: np.ndarray, y: np.ndarray) -> np.ndarray:
+        from scipy.optimize import linprog
+        from scipy.sparse import csr_matrix, hstack, identity, vstack
+
+        M, n, L = Q.shape
+        loc = float(np.median(y))
+        scale = float(np.std(y)) or 1.0
+        A_w = ((Q - loc) / scale).reshape(M, n * L).T  # (nL, M)
+        b = np.repeat((y - loc) / scale, L)
+        tau = np.tile(self.levels_, n)
+        # y - A w = u+ - u-   ->   A w + u+ - u- = y
+        eye = identity(n * L, format="csr")
+        A_eq = hstack([csr_matrix(A_w), eye, -eye], format="csr")
+        ones = csr_matrix(np.concatenate([np.ones(M), np.zeros(2 * n * L)])[None, :])
+        A_eq = vstack([A_eq, ones], format="csr")
+        b_eq = np.concatenate([b, [1.0]])
+        c = np.concatenate([np.zeros(M), tau, 1.0 - tau]) / (n * L)
+        res = linprog(c, A_eq=A_eq, b_eq=b_eq, bounds=(0, None), method="highs")
+        if not res.success:
+            logger.warning("[QuantileAveraging] LP failed (%s); uniform weights.", res.message)
+            return np.full(M, 1.0 / M)
+        w = np.clip(res.x[:M], 0.0, None)
+        return w / w.sum() if w.sum() > 0 else np.full(M, 1.0 / M)
+
+    def predict(self, member_quantiles: Dict[str, np.ndarray]) -> np.ndarray:
+        """Combined ``(n, L)`` quantiles (sorted per row)."""
+        if self.weights_ is None:
+            raise RuntimeError("Strategy not fitted. Call fit() first.")
+        out = None
+        for name, w in self.weights_.items():
+            if w > 0:
+                part = w * np.asarray(member_quantiles[name], dtype=float)
+                out = part if out is None else out + part
+        return np.sort(out, axis=1)
 
 
 STRATEGY_MAP: Dict[str, type] = {

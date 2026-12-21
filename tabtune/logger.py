@@ -44,7 +44,7 @@ _STAGE_DEPTH = contextvars.ContextVar("tabtune_stage_depth", default=0)
 _SECRET = re.compile(r"(?:password|passwd|secret|token|api[_-]?key|authorization|credential)", re.I)
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _PREFIX = re.compile(
-    r"^\[(?:Pipeline|TimeSeriesPipeline|Leaderboard|TimeSeriesLeaderboard|TuningManager|DataProcessor|TimeSeriesBenchmark|TimeSeriesEnsemble)\]\s*"
+    r"^\[(?:Pipeline|TimeSeriesPipeline|Leaderboard|TimeSeriesLeaderboard|TuningManager|DataProcessor|TimeSeriesBenchmark|TimeSeriesEnsemble|Adapters|ContextView|Explain|Scale|Thinking|Tasks|Unsupervised|Governance|Monitoring|Risk|Privacy|Serving|Tracking|MCP|CLI|Benchmark|Priors|Pretrain|DataCentric|GlassBox|Optimize|Features|Merging|Federated|Streaming|Copilot|Studio)\]\s*"
 )
 _RESERVED = set(logging.makeLogRecord({}).__dict__) | {"message", "asctime"}
 _STYLES = {

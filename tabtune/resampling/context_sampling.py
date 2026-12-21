@@ -26,11 +26,15 @@ Notes:
 
 from __future__ import annotations
 
+import logging
+import warnings
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 
 # -------------------------
@@ -55,6 +59,8 @@ class ContextSamplingConfig:
         kmeans_centers: number of clusters to use for kmeans diversity strategy.
         min_pos: for binary classification, minimum positive examples to keep if possible.
         oversample_weight: for oversample_minority, multiplicative weight for minority class.
+        class_balance: experimental ``soft_balanced`` quota, as in
+            ``tabtune.scale`` (0 = proportional/stratified, 1 = equal rows per class).
     """
 
     strategy: StrategyName = "uniform"
@@ -70,6 +76,9 @@ class ContextSamplingConfig:
     # minority knobs
     min_pos: int = 50
     oversample_weight: float = 5.0
+
+    # experimental knob (0.2.5)
+    class_balance: float = 0.5
 
 
 def _rng(seed: int) -> np.random.Generator:
@@ -204,17 +213,12 @@ def _classification_stratified_indices(
     n = len(y)
 
     if k <= n:
-        # desired per class proportional allocation
-        proportions = counts / counts.sum()
-        desired = np.floor(proportions * k).astype(int)
-
-        # fix rounding to sum to k
-        diff = k - desired.sum()
-        if diff > 0:
-            # distribute remaining to largest remainders
-            remainders = proportions * k - desired
-            for c in classes[np.argsort(-remainders)][:diff]:
-                desired[np.where(classes == c)[0][0]] += 1
+        # Proportional allocation with largest-remainder rounding, shared with
+        # tabtune.scale (``_balanced_alloc`` at balance 0). It equals the
+        # pre-0.2.5 rule except that a class whose proportional share rounds
+        # down to 0 keeps one row (the rule used to drop it, so the class was
+        # absent from the context).
+        desired = _class_quota(counts, k, balance=0.0)
 
         idx_parts = []
         for c, dc in zip(classes, desired):
@@ -237,8 +241,13 @@ def _classification_stratified_indices(
     if not allow_replacement:
         return np.arange(n)
 
-    # sample with replacement, preserving class distribution
-    return rng.choice(n, size=k, replace=True, p=counts / counts.sum())
+    # Every row once, plus k - n rows drawn with replacement (the expected class
+    # distribution is preserved). Before 0.2.5 this branch raised ValueError
+    # ("a and p must have same size"): the class proportions were passed as
+    # per-row probabilities.
+    idx = np.concatenate([np.arange(n), rng.choice(n, size=k - n, replace=True)])
+    rng.shuffle(idx)
+    return idx
 
 
 def _classification_balanced_indices(
@@ -258,11 +267,19 @@ def _classification_balanced_indices(
 
     per = k // n_classes
     rem = k - per * n_classes
+    takes = [per + (1 if i < rem else 0) for i in range(n_classes)]
+    if not allow_replacement:
+        counts = np.array([int(np.sum(y.values == c)) for c in classes])
+        if any(t > m for t, m in zip(takes, counts)):
+            # A class is too small for an equal share: hand its surplus to the
+            # classes that still have unseen rows (before 0.2.5 the shortfall
+            # was padded with duplicates although allow_replacement=False).
+            takes = _class_quota(counts, k, balance=1.0).tolist()
 
     idx_parts = []
     for i, c in enumerate(classes):
         cls_idx = np.where(y.values == c)[0]
-        take = per + (1 if i < rem else 0)
+        take = takes[i]
 
         if take <= len(cls_idx):
             idx_parts.append(rng.choice(cls_idx, size=take, replace=False))
@@ -273,7 +290,7 @@ def _classification_balanced_indices(
                 idx_parts.append(rng.choice(cls_idx, size=take, replace=True))
 
     idx = np.concatenate(idx_parts) if idx_parts else np.array([], dtype=int)
-    idx = _pad_or_trim_indices(idx, k, rng, allow_replacement=True)
+    idx = _pad_or_trim_indices(idx, k, rng, allow_replacement=allow_replacement)
     rng.shuffle(idx)
     return idx
 
@@ -400,7 +417,7 @@ def _smote_resample_then_subsample(
     # detect categorical columns (object/category/bool)
     cat_mask = [
         pd.api.types.is_object_dtype(X[col])
-        or pd.api.types.is_categorical_dtype(X[col])
+        or isinstance(X[col].dtype, pd.CategoricalDtype)
         or pd.api.types.is_bool_dtype(X[col])
         for col in X.columns
     ]
@@ -414,17 +431,33 @@ def _smote_resample_then_subsample(
     # encode categoricals as integers for SMOTENC
     enc_maps: Dict[str, Dict[Any, int]] = {}
     for col in X.columns:
-        if pd.api.types.is_object_dtype(X_work[col]) or pd.api.types.is_categorical_dtype(X_work[col]):
+        if pd.api.types.is_object_dtype(X_work[col]) or isinstance(X_work[col].dtype, pd.CategoricalDtype):
             vals = X_work[col].astype("category")
             enc_maps[col] = {cat: i for i, cat in enumerate(vals.cat.categories)}
             X_work[col] = vals.cat.codes
 
     y_work = _ensure_series(y)
 
+    # SMOTE interpolates between a row and one of its ``k_neighbors`` nearest
+    # same-class rows, so every class needs ``k_neighbors + 1`` rows. Before
+    # 0.2.5 a class with 5 rows or fewer raised inside imblearn.
+    min_count = int(y_work.value_counts().min())
+    k_neighbors = min(5, min_count - 1)
+    if k_neighbors < 1:
+        warnings.warn(
+            "smote: a class has a single row, so no synthetic rows can be made; "
+            "using the 'balanced' strategy instead.",
+            UserWarning,
+            stacklevel=3,
+        )
+        idx = _classification_balanced_indices(y, k, rng, allow_replacement)
+        return _subset_by_indices(X, y, idx)
+
     if len(cat_indices) > 0:
-        sm = SMOTENC(categorical_features=cat_indices, random_state=int(rng.integers(0, 2**31 - 1)))
+        sm = SMOTENC(categorical_features=cat_indices, k_neighbors=k_neighbors,
+                     random_state=int(rng.integers(0, 2**31 - 1)))
     else:
-        sm = SMOTE(random_state=int(rng.integers(0, 2**31 - 1)))
+        sm = SMOTE(k_neighbors=k_neighbors, random_state=int(rng.integers(0, 2**31 - 1)))
 
     X_res, y_res = sm.fit_resample(X_work.values, y_work.values)
 
@@ -500,6 +533,112 @@ def _diversity_kmeans_indices(
 
 
 # -------------------------
+# Shared quota code, prior correction and experimental strategies (0.2.5)
+# -------------------------
+
+#: Strategies added in 0.2.5. They are opt-in and log an ``experimental`` notice.
+EXPERIMENTAL_STRATEGIES = ("soft_balanced",)
+
+#: Every name :func:`sample_context` accepts after :func:`normalize_sampling_strategy_name`.
+KNOWN_STRATEGIES = (
+    "uniform",
+    "stratified",
+    "balanced",
+    "oversample_minority",
+    "oversample_minority_then",
+    "smote",
+    "diversity_kmeans",
+    "diversity",
+    "hybrid_balanced_diverse",
+    "hybrid_stratified_diverse",
+) + EXPERIMENTAL_STRATEGIES
+
+
+def _experimental(name: str, detail: str = "") -> None:
+    from .._internal.experimental import experimental_notice
+
+    experimental_notice("resampling", name, detail, logger=logger)
+
+
+def _class_quota(counts: np.ndarray, k: int, balance: float = 0.0) -> np.ndarray:
+    """Rows per class with shares proportional to ``count ** (1 - balance)``.
+
+    ``balance=0`` is the proportional (stratified) quota, ``1`` equal rows per
+    class, ``0.5`` the square-root quota. Classes with fewer rows than their
+    share give the surplus to the others (water-filling), every class keeps at
+    least one row when ``k`` allows it, and rounding is by largest remainder.
+    The code is ``tabtune.scale``'s coreset quota (shared, not copied).
+    """
+    from ..scale.coreset import _balanced_alloc
+
+    return _balanced_alloc(np.asarray(counts, dtype=int), int(k), float(balance))
+
+
+def class_prior(y: Union[pd.Series, np.ndarray, list], classes: Any) -> np.ndarray:
+    """Class frequencies of ``y`` in the order of ``classes`` (shape ``(K,)``).
+
+    Labels not in ``classes`` are ignored. The counting is
+    ``tabtune.scale``'s class-prior helper (shared, not copied).
+    """
+    from ..scale._base import ClassPrior
+
+    return ClassPrior(np.asarray(_ensure_series(y)), classes, pseudocount=0.0).prior
+
+
+def prior_correct(proba: np.ndarray, *, source: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """Bayes prior-shift correction of a model conditioned on a resampled context.
+
+    ``p(y | x) ∝ proba(y | x) * target(y) / source(y)`` (Saerens et al. 2002),
+    renormalised per row. For context sampling, ``source`` is the class
+    frequency of the context the model was conditioned on and ``target`` that
+    of the training pool it was drawn from. Classes absent from the context
+    keep a ratio of 1. This is the same function ``tabtune.scale`` uses for
+    ``ContextDistiller(prior_correction=True)``.
+
+    Args:
+        proba: ``(n, K)`` probabilities, columns in the order of the priors.
+        source: ``(K,)`` class frequencies behind ``proba`` (the context).
+        target: ``(K,)`` class frequencies to correct towards (the pool).
+
+    Returns:
+        ``(n, K)`` corrected probabilities.
+    """
+    from ..scale._aggregate import prior_correct as _prior_correct
+
+    return _prior_correct(proba, source=source, target=target)
+
+
+def balanced_decision(proba: np.ndarray, prior: np.ndarray) -> np.ndarray:
+    """Column index of ``argmax_k proba[:, k] / prior[k]`` (prior-shift threshold).
+
+    The Bayes decision for balanced accuracy under a model whose probabilities
+    follow ``prior``; for two classes it is the threshold ``p1 > prior1``.
+    """
+    prior = np.maximum(np.asarray(prior, dtype=float), 1e-12)
+    return np.argmax(np.asarray(proba, dtype=float) / prior[None, :], axis=1)
+
+
+def _soft_balanced_indices(
+    y: pd.Series, k: int, rng: np.random.Generator, class_balance: float, allow_replacement: bool
+) -> np.ndarray:
+    """Unique rows with class quota ``∝ count ** (1 - class_balance)`` (0: stratified, 1: balanced)."""
+    if not 0.0 <= class_balance <= 1.0:
+        raise ValueError("class_balance must be in [0, 1]")
+    y = _ensure_series(y)
+    classes, counts = np.unique(y, return_counts=True)
+    takes = _class_quota(counts, min(k, len(y)), balance=class_balance)
+    parts = [
+        rng.choice(np.where(y.values == c)[0], size=int(t), replace=False)
+        for c, t in zip(classes, takes)
+        if t > 0
+    ]
+    idx = np.concatenate(parts) if parts else np.array([], dtype=int)
+    idx = _pad_or_trim_indices(idx, k, rng, allow_replacement)
+    rng.shuffle(idx)
+    return idx
+
+
+# -------------------------
 # Public API
 # -------------------------
 
@@ -532,9 +671,20 @@ def sample_context(
             - kmeans_centers
             - min_pos
             - oversample_weight
+            Experimental strategy (0.2.5, opt-in, logs an ``experimental``
+            notice):
+            - ``soft_balanced``: unique rows with class quota
+              ``∝ count ** (1 - class_balance)`` (``class_balance``, default
+              0.5; 0 = stratified, 1 = balanced without duplicate rows).
+              Classification only. Meant to be used with the pipeline's
+              ``context_prior_correction=True``.
 
     Returns:
         (X_sampled, y_sampled)
+
+    Raises:
+        ValueError: For an unknown strategy name (before 0.2.5 it silently
+            fell back to ``uniform``).
     """
     if X is None or y is None:
         raise ValueError("X and y must be provided for context sampling.")
@@ -545,6 +695,11 @@ def sample_context(
     context_size = int(context_size)
 
     st = normalize_sampling_strategy_name(strategy)
+    if st not in KNOWN_STRATEGIES:
+        raise ValueError(
+            f"Unknown context sampling strategy {strategy!r}; choose one of "
+            f"{', '.join(sorted(set(KNOWN_STRATEGIES)))}."
+        )
 
     rng = _rng(seed)
     task = str(task_type).lower().strip()
@@ -635,6 +790,10 @@ def sample_context(
         )
         return _subset_by_indices(X, y, idx)
 
-    # fallback
-    idx = _uniform_indices(len(X), context_size, rng, allow_replacement)
+    # --- Experimental strategy (0.2.5) ---
+    class_balance = float(kwargs.get("class_balance", 0.5))
+    _experimental("context sampling strategy 'soft_balanced'", f"class_balance={class_balance:g}")
+    if task != "classification":
+        raise ValueError("soft_balanced is for classification; use stratified for regression")
+    idx = _soft_balanced_indices(y, context_size, rng, class_balance, allow_replacement)
     return _subset_by_indices(X, y, idx)

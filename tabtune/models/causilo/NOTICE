@@ -1,0 +1,29 @@
+Causilo (vendored in tabtune.models.causilo)
+Copyright Nums AI.
+
+CODE
+The Python code in this directory comes from the upstream `causilo` package,
+version 1.5.1 (https://github.com/nums-ai/causilo), and is licensed under the
+Apache License, Version 2.0 (see LICENSE). TabTune's changes are listed in
+PROVENANCE.md.
+
+MODEL WEIGHTS (not included here, downloaded on first use)
+The pretrained weights are NOT covered by the Apache-2.0 code licence.
+
+* Causilo 1.5 (TabTune model "Causilo15"): Hugging Face repository
+  nums-ai/causilo-1.5, released under the "Nums AI Model License".
+* Causilo 1.0 (TabTune model "Causilo"): Hugging Face repository
+  nums-ai/causilo, released under the "Causilo License v1.0".
+
+Both licences permit non-commercial use only. In particular, the Nums AI Model
+License:
+  - treats fine-tuned weights and LoRA adapters trained on top of the
+    released weights as derivatives, covered by the same licence;
+  - prohibits hosted, API or SaaS use without a separate licence from Nums AI;
+  - requires that redistributed weights or derivatives carry the licence and
+    a notice describing the modifications.
+
+Fine-tuning a Causilo model in TabTune ("finetune" or "peft" strategies)
+produces such a derivative. Read the licence on the model card before using
+the weights, fine-tuned models or adapters outside non-commercial research.
+Contact Nums AI for commercial licensing.

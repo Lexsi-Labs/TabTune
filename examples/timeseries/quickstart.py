@@ -1,7 +1,7 @@
 """Forecast a panel of hourly series, score the forecast on held-out data and backtest it.
 
-Runs offline with the SeasonalNaive baseline. Set MODEL to "Chronos2", "ChronosBolt" or
-"TimesFM3" to use a foundation model; its weights download on first use.
+Runs offline with the SeasonalNaive baseline. Set MODEL to "Chronos2", "Chronos3", "ChronosBolt"
+or "TimesFM3" to use a foundation model; its weights download on first use.
 """
 
 

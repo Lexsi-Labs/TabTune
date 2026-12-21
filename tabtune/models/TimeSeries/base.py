@@ -16,7 +16,10 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from ...logger import get_logger
 from ...registry.errors import ConfigError
+
+logger = get_logger(__name__)
 
 if TYPE_CHECKING:
     from ...config.schemas import ForecastConfig
@@ -79,6 +82,11 @@ class TrainingSpec:
         gradient_clip_norm: Gradient norm clip, or ``None``.
         validation: Hold out the last ``prediction_length`` steps of every
             series, evaluate on them and keep the best weights.
+        keep_best: Even without ``validation``, hold out the last
+            ``prediction_length`` steps, score the pretrained weights on them
+            first and keep the best weights seen, so a run that does not help
+            leaves the pretrained model in place. ``False`` keeps the final
+            weights.
         patience: Validation checks without improvement before stopping, or
             ``None`` to always run every step.
         validation_every: Steps between validation checks.
@@ -97,6 +105,7 @@ class TrainingSpec:
     weight_decay: float = 0.0
     gradient_clip_norm: float | None = 1.0
     validation: bool = False
+    keep_best: bool = True
     patience: int | None = None
     validation_every: int = 50
     lora_r: int = 8
@@ -150,6 +159,9 @@ class TSFMAdapter(ABC):
     respects_seed: bool = False
     #: Context width of the fine-tuning windows when the caller names none.
     default_train_context: int = 512
+    #: Learning rate per training mode (``"full"``/``"lora"``) when the caller
+    #: passes no ``learning_rate``; modes not listed use the TuningConfig default.
+    default_learning_rates: Mapping[str, float] = {}
 
     def __init__(
         self,
@@ -212,9 +224,19 @@ class TSFMAdapter(ABC):
         horizon = spec.prediction_length
         train_values = list(panel.values)
         validation_values = None
-        if spec.validation:
-            validation_values = train_values
-            train_values = [v[:-horizon] if len(v) > horizon + 1 else v for v in train_values]
+        if spec.validation or spec.keep_best:
+            # Validate on the series long enough to give up their last `horizon`
+            # steps; the others train on everything and are not validated on.
+            held = [v for v in train_values if len(v) > horizon + 1]
+            if held:
+                validation_values = held
+                train_values = [v[:-horizon] if len(v) > horizon + 1 else v for v in train_values]
+            else:
+                logger.warning(
+                    "[%s] every series is too short to hold out %d steps; fine-tuning "
+                    "runs without validation and keeps the final weights.",
+                    self.spec.name, horizon,
+                )
         report = run_training(
             torch,
             module,

@@ -286,6 +286,14 @@ class ContextSamplingConfig(_Base):
         context_size: Target number of context rows.
         hybrid_ratio: Balance between the balanced and diverse halves of the
             hybrid strategy.
+        class_balance: Quota of the experimental ``soft_balanced`` strategy
+            (0 = proportional, 1 = equal rows per class, as in
+            ``tabtune.scale``); ``None`` keeps its default (0.5).
+        context_prior_correction: Experimental. Rescale predicted
+            probabilities by ``pool class frequency / context class
+            frequency`` (classification).
+        context_decision: Experimental. ``'balanced'`` predicts
+            ``argmax p / prior`` (prior-shift threshold) instead of ``argmax p``.
     """
 
     strategy: str | None = Field(default=None, alias="context_sampling_strategy")
@@ -297,6 +305,9 @@ class ContextSamplingConfig(_Base):
     kmeans_centers: int = Field(default=2000, ge=1)
     min_pos: int = Field(default=50, ge=0)
     oversample_weight: float = Field(default=5.0, gt=0.0)
+    class_balance: float | None = Field(default=None, ge=0.0, le=1.0)
+    context_prior_correction: bool = False
+    context_decision: Literal["argmax", "balanced"] = "argmax"
 
     @property
     def enabled(self) -> bool:
@@ -315,6 +326,10 @@ class ContextSamplingConfig(_Base):
             "kmeans_centers": self.kmeans_centers,
             "min_pos": self.min_pos,
             "oversample_weight": self.oversample_weight,
+            **({"class_balance": self.class_balance} if self.class_balance is not None else {}),
+            **({"context_prior_correction": True} if self.context_prior_correction else {}),
+            **({"context_decision": self.context_decision}
+               if self.context_decision != "argmax" else {}),
         }
 
 

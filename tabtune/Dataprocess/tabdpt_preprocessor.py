@@ -36,6 +36,11 @@ class TabDPTPreprocessor(BaseEstimator, TransformerMixin):
             verbose_feature_names_out=False
         )
         self.feature_encoder_.fit(X)
+        encoded = np.asarray(self.feature_encoder_.transform(X), dtype=np.float64)
+        encoded[~np.isfinite(encoded)] = np.nan
+        with np.errstate(all="ignore"):
+            means = np.nanmean(encoded, axis=0) if encoded.size else np.zeros(encoded.shape[1])
+        self.fill_values_ = np.nan_to_num(means, nan=0.0).astype(np.float32)
         if self.task_type == 'classification':
             self.label_encoder_ = LabelEncoder()
             self.label_encoder_.fit(y)
@@ -52,7 +57,14 @@ class TabDPTPreprocessor(BaseEstimator, TransformerMixin):
         if self.feature_encoder_ is None:
             raise logger.error("You must fit the preprocessor before transforming data.")
         X_transformed = self.feature_encoder_.transform(X)
-        X_processed = np.nan_to_num(X_transformed.astype(np.float32))
+        X_processed = np.asarray(X_transformed, dtype=np.float32)
+        # Missing values get the training column mean, which is what TabDPT's own
+        # SimpleImputer(strategy="mean") would use (zero-filling, as before, put
+        # them at an arbitrary point of the feature's scale).
+        missing = ~np.isfinite(X_processed)
+        if missing.any():
+            X_processed = X_processed.copy()
+            X_processed[missing] = np.take(self.fill_values_, np.nonzero(missing)[1])
         
         if y is not None:
             if self.task_type == 'classification':

@@ -1,24 +1,27 @@
-"""Store fitted context without weights and restore only into a matching runtime."""
+"""Save current fitted estimators and restore them with matching weights."""
 
-import math
+import os
+import pickle
 import sys
-from dataclasses import fields, is_dataclass, replace
 from importlib.metadata import version
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
-import torch
+from sklearn.exceptions import NotFittedError
 
-from . import checkpoints
-from .ecoc import ECOCCodec
-from .engine import Engine, FitState
-from .execution.memory import Stage
-from .execution.precision import stage_dtype
-from .model import ModelConfig
+from .model_selection import (
+    checkpoint_files,
+    read_local_checkpoint,
+    runtime_for,
+    select_checkpoint,
+)
 
-STATE_SCHEMA = "causilo-fitted-1"
+STATE_SCHEMA = "causilo-fitted-estimator-4"
+_REFIT_MESSAGE = "Unsupported fitted-state format. Refit with the current Causilo installation and save again."
 
 
 def runtime_versions() -> dict[str, str]:
-    """Record versions that determine estimator, array, and tensor reconstruction."""
+    """Record the versions that reconstruct fitted Python and tensor objects."""
     dependencies = ("numpy", "pandas", "scipy", "scikit-learn", "torch")
     return {
         "python": f"{sys.version_info.major}.{sys.version_info.minor}",
@@ -26,158 +29,126 @@ def runtime_versions() -> dict[str, str]:
     }
 
 
-def validate_cache_layout(state: FitState, config: ModelConfig) -> None:
-    """Check stored layer counts and K/V dimensions before moving caches to a device."""
-    cache_groups = [] if state.caches is None else [(state.dataset, state.caches)]
-    if state.codec is not None:
-        rows = len(state.codec.codebook)
-        if state.caches is not None or state.code_datasets is None or len(state.code_datasets) != rows:
-            raise ValueError("Saved ECOC state has the wrong context count")
-        if state.code_caches is not None:
-            if len(state.code_caches) != rows:
-                raise ValueError("Saved ECOC cache layout has the wrong code row count")
-            cache_groups.extend(zip(state.code_datasets, state.code_caches))
-    elif state.code_caches is not None or state.code_datasets is not None:
-        raise ValueError("Saved ECOC contexts require a codebook")
-    # Column caches have a feature-group axis; prediction caches attend to the
-    # entire training-row sequence after feature groups have been pooled.
-    for dataset, caches in cache_groups:
-        groups = math.ceil(dataset.features.shape[1] / config.group_size)
-        column = (1, groups, config.column_heads, config.column_latents, config.width // config.column_heads)
-        prediction = (
-            1,
-            config.prediction_heads,
-            len(dataset.features),
-            config.width * config.row_latents // config.prediction_heads,
-        )
-        if len(caches) != len(dataset.members):
-            raise ValueError("Saved cache layout has the wrong ensemble count")
-        for context in caches:
-            for saved, depth, dimensions in (
-                (context.columns[0], config.column_depths[0], column),
-                (context.columns[1], config.column_depths[1], column),
-                (context.prediction, config.prediction_depth, prediction),
-            ):
-                if len(saved.layers) != depth or any(
-                    tuple(layer.key.shape) != dimensions or tuple(layer.value.shape) != dimensions
-                    for layer in saved.layers
-                ):
-                    raise ValueError("Saved cache layout does not match the pretrained architecture")
+def fitted_contexts(fitted, context_type):
+    """Validate the current single-table or batch record before loading weights."""
+    if isinstance(fitted, dict):
+        if not fitted or any(
+            not isinstance(key, str) or not key or not isinstance(context, context_type)
+            for key, context in fitted.items()
+        ):
+            raise ValueError("Saved batch must contain string IDs and fitted contexts")
+        return fitted.values()
+    if not isinstance(fitted, context_type):
+        raise ValueError("Saved context does not match the checkpoint architecture")
+    return (fitted,)
 
 
-def transfer_state(value, device, *, clone: bool = False, dtype=None):
-    """Recursively move tensors in fitted dataclasses, leaving non-tensor state intact.
-
-    Export clones tensors onto CPU so the saved state does not alias live cache
-    storage. Restoration may also convert floating tensors to the destination
-    stage's precision; integer tensors retain their dtype.
-    """
-    if isinstance(value, torch.Tensor):
-        tensor = value.detach().to(device=device, dtype=dtype if value.is_floating_point() else value.dtype)
-        return tensor.clone() if clone else tensor
-    if isinstance(value, ECOCCodec):
-        return value
-    if is_dataclass(value) and not isinstance(value, type):
-        return type(value)(
-            **{
-                field.name: transfer_state(getattr(value, field.name), device, clone=clone, dtype=dtype)
-                for field in fields(value)
-            }
-        )
-    if isinstance(value, tuple):
-        return tuple(transfer_state(item, device, clone=clone, dtype=dtype) for item in value)
-    if isinstance(value, dict):
-        return {key: transfer_state(item, device, clone=clone, dtype=dtype) for key, item in value.items()}
-    return value
-
-
-def export_estimator(estimator) -> dict:
-    """Return a versioned fitted payload; identify weights by revision rather than copying them."""
+def export_estimator(estimator):
     from . import __version__
 
-    engine = getattr(estimator, "_engine", None)
-    state = engine.state if engine is not None else None
-    if state is not None and state.codec is not None:
-        # Code contexts share preprocessing and only differ in encoded targets.
-        # Joblib duplicates aliased NumPy arrays, so persist the common dataset once.
-        state = replace(state, code_datasets=None)
-    return {
-        "version": __version__,
+    saved = {
         "schema": STATE_SCHEMA,
+        "version": __version__,
         "dependencies": runtime_versions(),
-        "revision": checkpoints.RELEASE_COMMIT,
         "parameters": estimator.get_params(deep=False),
-        "task": engine.task if engine is not None else None,
-        "model_config": engine.model.config.record()
-        if engine is not None and engine.model is not None
-        else None,
-        "fitted": transfer_state(state, "cpu", clone=True),
+        "fitted": None,
     }
+    engine = getattr(estimator, "_engine", None)
+    if engine is None or (engine.state is None and engine.batch_states is None):
+        return saved
+
+    saved.update(runtime_for(engine.source.architecture).export_fitted(engine))
+    saved.update(
+        task=engine.task,
+        checkpoint_request=estimator._checkpoint_request,
+    )
+    return saved
 
 
-def import_estimator(estimator, saved: dict) -> None:
-    """Restore parameters and fitted context, loading weights but never rebuilding K/V."""
+def _restore_source(request, task, checkpoint):
+    model_version, path = request
+    if path is None:
+        source = select_checkpoint(model_version, task)
+        if checkpoint != source.revision:
+            raise ValueError("Saved state belongs to a different checkpoint. Refit and save again.")
+        return source, None
+
+    if (
+        not isinstance(checkpoint, dict)
+        or not isinstance(checkpoint.get("path"), str)
+        or not isinstance(checkpoint.get("digest"), str)
+        or not checkpoint["digest"]
+    ):
+        raise ValueError("Saved fitted state is missing its fitted weight identity")
+    return read_local_checkpoint(checkpoint["path"]), checkpoint["digest"]
+
+
+def import_estimator(estimator, saved, **placement):
     from . import __version__
+    from .estimators import device_key, invalidate_fit, memory_budget_key
 
-    if saved["version"] != __version__ or saved["schema"] != STATE_SCHEMA:
-        raise ValueError("Restore requires the same Causilo version and fitted-state schema")
-    if saved.get("dependencies") != runtime_versions():
+    if not isinstance(saved, dict) or saved.get("schema") != STATE_SCHEMA:
+        raise ValueError(_REFIT_MESSAGE)
+    if saved["version"] != __version__:
+        raise ValueError("Restore requires the same Causilo version")
+    if saved["dependencies"] != runtime_versions():
         raise ValueError("Restore requires matching Python and dependency versions")
-    if saved["revision"] != checkpoints.RELEASE_COMMIT:
-        raise ValueError("Saved state belongs to a different pretrained checkpoint")
-    estimator.__dict__.update(saved["parameters"])
+
+    invalidate_fit(estimator)
+    estimator.__dict__.pop("_engine", None)
+    estimator.__dict__.pop("_checkpoint_request", None)
+    parameters = saved["parameters"] | placement
+    estimator.__dict__.update(parameters)
     if saved["fitted"] is None:
         return
-    # Auto resolves again on the current host; an explicit unavailable device
-    # is rejected by Engine before any context is installed.
-    engine = Engine(saved["task"], estimator.device)
-    engine.model = checkpoints.load_pretrained_model(engine.task).to(engine.device)
-    if engine.model.config.record() != saved["model_config"]:
-        raise ValueError("Saved cache does not match the model shape")
-    state = saved["fitted"]
-    if state.codec is not None and state.code_datasets is None:
-        # Reuse the saved codebook and transforms; neither fitting nor K/V rebuilds
-        # are needed to restore each row's targets and shared preprocessing.
-        encoded = state.codec.encode(state.dataset.targets)
-        state = replace(
-            state, code_datasets=tuple(replace(state.dataset, targets=row) for row in encoded)
-        )
-    validate_cache_layout(state, engine.model.config)
-    if state.caches is not None or state.code_caches is not None:
-        # Apply the same stage precision policy used by cache construction.
-        column_dtype = stage_dtype(engine.task, Stage.COLUMN, engine.device)
-        prediction_dtype = stage_dtype(engine.task, Stage.PREDICTION, engine.device)
 
-        def move(caches):
-            if caches is None:
-                return None
-            return tuple(
-                replace(
-                    context,
-                    columns=tuple(
-                        transfer_state(column, engine.device, dtype=column_dtype)
-                        for column in context.columns
-                    ),
-                    prediction=transfer_state(context.prediction, engine.device, dtype=prediction_dtype),
-                )
-                for context in caches
-            )
-
-        state = replace(
-            state,
-            caches=move(state.caches),
-            code_caches=None
-            if state.code_caches is None
-            else tuple(move(caches) for caches in state.code_caches),
-        )
-    engine.state = state
+    checkpoint_request = saved["checkpoint_request"]
+    source, digest = _restore_source(checkpoint_request, saved["task"], saved.get("checkpoint"))
+    runtime = runtime_for(source.architecture)
+    engine = runtime.make_engine(
+        saved["task"], device_key(parameters["device"]), source,
+        memory_budgets=memory_budget_key(parameters["device_memory_budget_bytes"]),
+    )
+    runtime.restore_fitted(engine, saved, digest)
     estimator._engine = engine
-    table = engine.state.dataset
-    estimator.n_features_in_ = table.encoder.width
-    if table.encoder.names is not None:
-        import numpy as np
+    estimator._checkpoint_request = checkpoint_request
+    runtime.publish_fitted_attributes(estimator)
 
-        if all(isinstance(name, str) for name in table.encoder.names):
-            estimator.feature_names_in_ = np.asarray(table.encoder.names, dtype=object)
-    if engine.task == "classification":
-        estimator.classes_ = table.target_encoder.classes_
+
+def write_context(estimator, path):
+    """Save a fitted context and its checkpoint identity for later prediction."""
+    engine = getattr(estimator, "_engine", None)
+    if engine is None or (engine.state is None and engine.batch_states is None):
+        raise NotFittedError("Call fit successfully before saving a context")
+    path = Path(path)
+    destination = path.resolve()
+    for file in checkpoint_files(engine.source):
+        if destination == file.resolve() or (
+            destination.exists() and file.exists() and destination.samefile(file)
+        ):
+            raise ValueError(f"Context output must differ from the fitted checkpoint files: {path}")
+    saved = export_estimator(estimator)
+    with NamedTemporaryFile(mode="wb", dir=path.parent, delete=False) as temporary:
+        source = Path(temporary.name)
+        try:
+            pickle.dump(saved, temporary, protocol=5)
+            temporary.close()
+            os.replace(source, path)
+        finally:
+            source.unlink(missing_ok=True)
+
+
+def read_context(estimator_type, path, *, task, device, device_memory_budget_bytes):
+    """Restore a trusted fitted-state file on the requested execution device."""
+    try:
+        with Path(path).open("rb") as stream:
+            saved = pickle.load(stream)
+    except (ImportError, AttributeError) as error:
+        raise ValueError(_REFIT_MESSAGE) from error
+    if not isinstance(saved, dict) or saved.get("schema") != STATE_SCHEMA or saved.get("fitted") is None:
+        raise ValueError(_REFIT_MESSAGE)
+    if saved.get("task") != task:
+        raise TypeError(f"Saved context is for {saved.get('task')!r}, expected {task!r}")
+    estimator = estimator_type.__new__(estimator_type)
+    import_estimator(estimator, saved, device=device, device_memory_budget_bytes=device_memory_budget_bytes)
+    return estimator

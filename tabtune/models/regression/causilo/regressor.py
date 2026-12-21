@@ -42,8 +42,15 @@ class CausiloRegressorWrapper(CausiloTabTuneRegressor):
                     X[col] = X[col].sparse.to_dense()
         return X
 
-    def fit(self, X, y):
-        return super().fit(self._densify(X), y)
+    @classmethod
+    def _get_param_names(cls):
+        # The wrapper takes **kwargs; report the estimator's parameters so
+        # get_params, clone and upstream's pickling (which saves get_params)
+        # keep every setting.
+        return CausiloTabTuneRegressor._get_param_names()
+
+    def fit(self, X, y, sample_count=None):
+        return super().fit(self._densify(X), y, sample_count)
 
     def predict(self, X, **kwargs):
         return super().predict(self._densify(X), **kwargs)

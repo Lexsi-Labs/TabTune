@@ -16,6 +16,7 @@ from tabtune.TuningManager.episodic_finetune import (
     _lr_lambda,
     episode_sizes,
     log_loss,
+    paired_gain_is_real,
     rmse,
     run_episodic_finetune,
     sample_episode,
@@ -193,6 +194,48 @@ def test_diverging_run_falls_back_to_the_pretrained_weights() -> None:
     for key, value in toy.net.state_dict().items():
         assert torch.equal(value, before[key]), key
     assert "pretrained weights were kept" in report.summary()
+
+
+def test_paired_gate_separates_real_gains_from_noise() -> None:
+    rng = np.random.default_rng(0)
+    base = rng.exponential(0.1, size=90)
+    jitter = rng.normal(0.0, 0.05, size=90)
+    noisy = base + (jitter - jitter.mean()) - 0.002  # tiny mean gain, large spread
+    real = base * 0.7  # every row 30% better
+    assert not paired_gain_is_real(noisy, base, 1.0)
+    assert paired_gain_is_real(real, base, 1.0)
+    assert paired_gain_is_real(noisy, base, 0.0)  # gate off
+    assert paired_gain_is_real(noisy, None, 1.0)  # no per-row losses: the gate passes
+
+
+class _NoisyToy(_Toy):
+    """Every epoch moves validation by less than the noise of the split."""
+
+    def __init__(self):
+        super().__init__(n_rows=200)
+        self.calls = 0
+        rng = np.random.default_rng(1)
+        self.base = 0.3 + rng.exponential(0.1, size=40)
+        jitter = rng.normal(0.0, 0.05, size=(64, 40))
+        self.jitter = jitter - jitter.mean(axis=1, keepdims=True)
+
+    def evaluate(self, context, holdout):
+        rows = self.base if self.calls == 0 else self.base + self.jitter[self.calls] - 0.003
+        self.calls += 1
+        # Through log_loss so the driver records the per-row losses.
+        proba = np.exp(-rows)[:, None]
+        return log_loss(np.zeros(len(rows), dtype=int), np.hstack([proba, 1 - proba]))
+
+
+def test_noise_gate_keeps_the_pretrained_weights_on_a_small_split() -> None:
+    toy = _NoisyToy()
+    report = toy.run(epochs=4, learning_rate=0.01, min_validation_rows=8, patience=10)
+    assert report.kept == "pretrained" and report.best_epoch == 0
+    assert any(h.get("within_noise") for h in report.history)
+    assert "noise of the split" in report.summary()
+    toy = _NoisyToy()
+    report = toy.run(epochs=4, learning_rate=0.01, min_validation_rows=8, patience=10, selection_se=0)
+    assert report.kept == "fine-tuned"
 
 
 def test_early_stopping_after_patience_epochs() -> None:

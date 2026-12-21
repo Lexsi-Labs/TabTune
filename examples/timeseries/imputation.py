@@ -1,6 +1,6 @@
 """Fill gaps in hourly series from forecasts, and compare with linear interpolation.
 
-Runs offline with SeasonalNaive. Replace it with "Chronos2" or "ChronosBolt" to fill gaps
+Runs offline with SeasonalNaive. Replace it with "Chronos2", "Chronos3" or "ChronosBolt" to fill gaps
 from a foundation model's forecasts.
 """
 

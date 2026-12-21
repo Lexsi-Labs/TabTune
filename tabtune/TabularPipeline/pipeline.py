@@ -17,16 +17,22 @@ from ..models.tabpfnv26 import TabPFNv26Classifier
 from ..models.tabpfnv3 import TabPFNv3Classifier
 from ..models.tabpfnv35 import TabPFNv35Classifier, TabPFNv35FastClassifier
 from ..models.causilo import CausiloTabTuneClassifier
+from ..models.causilo import Causilo15TabTuneClassifier
 from ..models.tabldm import TabLDMTabTuneClassifier
 from ..models.limixv2 import LimiXV2Classifier
 from ..models.kumo import KumoTabularClassifier
 from ..models.tababax import TabAbaxTabTuneClassifier
+from ..models.firepfn.tabtune_support import FirePFNTabTuneClassifier
+from ..models.lightpfn import LightPFNTabTuneClassifier
+from ..models.predictlm import PredictLMTabTuneClassifier
+from ..models.inpriora import InprioraTabTuneClassifier
 from ..models.tabicl.sklearn.classifier import TabICLClassifier
 from ..models.contexttab.contexttab import ConTextTabClassifier
 from ..models.mitra.tab2d import Tab2D
 from ..models.mitra.model_loading import MITRA_CLASSIFIER_REPO, resolve_mitra_repo
 from ..models.orion_bix.sklearn.classifier import OrionBixClassifier
 from ..models.tabdpt.classifier import TabDPTClassifier
+from ..models.tabdpt.tabtune_support import TabDPTTabTuneClassifier
 from ..models.orion_msp.sklearn.classifier import OrionMSPClassifier
 from ..models.orionmsp_v15.sklearn.classifier import OrionMSPv15Classifier
 from ..models.limix.classifier import LimixClassifier
@@ -46,10 +52,15 @@ from ..models.regression.tabpfnv35.regressor import (
     TabPFNv35RegressorWrapper,
 )
 from ..models.regression.causilo.regressor import CausiloRegressorWrapper
+from ..models.regression.causilo15.regressor import Causilo15RegressorWrapper
 from ..models.regression.tabldm.regressor import TabLDMRegressorWrapper
 from ..models.regression.limixv2.regressor import LimiXV2RegressorWrapper
 from ..models.regression.kumo.regressor import KumoTabularRegressorWrapper
 from ..models.regression.tababax.regressor import TabAbaxRegressorWrapper
+from ..models.regression.lightpfn.regressor import LightPFNRegressorWrapper
+from ..models.regression.predictlm.regressor import PredictLMRegressorWrapper
+from ..models.regression.inpriora.regressor import InprioraRegressorWrapper
+from ..models.regression.nori.regressor import NoriRegressorWrapper
 from ..models.regression.contexttab.regressor import ConTextTabRegressorWrapper
 from ..models.regression.tabdpt.regressor import TabDPTRegressorWrapper
 from ..models.regression.mitra.regressor import MitraRegressorWrapper
@@ -60,10 +71,20 @@ from ..models.regression.iltm.regressor import ILTMRegressorWrapper
 from ..models.regression.exaone.regressor import EXAONETabularRegressorWrapper
 from ..Dataprocess.regression.base_processor import RegressionDataProcessor
 
-from ..resampling.context_sampling import sample_context, normalize_sampling_strategy_name
+from ..resampling.context_sampling import (
+    balanced_decision,
+    class_prior,
+    normalize_sampling_strategy_name,
+    prior_correct,
+    sample_context,
+)
+
+#: Experimental ``processor_params`` keys forwarded to :func:`sample_context`.
+_EXPERIMENTAL_SAMPLING_KEYS = ("class_balance",)
 
 from .._internal.device import resolve_device, torch_device
 from .._internal.deprecation import warn_once
+from .._internal.experimental import experimental_notice
 from ..logger import log_banner, log_event, log_metrics, log_table, logged_operation
 from ..caching import make_cache, fingerprint_data
 from ..config.schemas import ProcessorConfig, TuningConfig
@@ -89,11 +110,7 @@ from sklearn.ensemble import RandomForestClassifier
 import time 
 
 
-from fairlearn.metrics import (
-    demographic_parity_difference,
-    equalized_odds_difference,
-    equal_opportunity_difference
-)
+# fairlearn is imported lazily inside evaluate_fairness (faster import).
 
 from sklearn.metrics import (
     accuracy_score,
@@ -187,7 +204,8 @@ class TabularPipeline:
             model_checkpoint_path: Path to fine-tuned weights to load.
             finetune_mode: Fine-tuning algorithm. ``None`` picks a per-task
                 default (``turn_by_turn`` for regression, ``meta-learning``
-                otherwise).
+                otherwise), or ``episodic`` for models that register the
+                validated episodic driver (TabDPT).
             cache: Prediction cache - ``'memory'``, ``'disk'``, ``None``, or a
                 :class:`~tabtune.caching.PredictionCache`. Enabling it removes
                 the redundant forward passes ``evaluate()`` used to make.
@@ -251,6 +269,10 @@ class TabularPipeline:
                 registered = frozenset()
             if registered and self.finetune_mode not in registered and 'meta-learning' in registered:
                 self.finetune_mode = 'meta-learning'
+            # Models with a validated episodic driver (TabDPT) default to it, so
+            # fine-tuning keeps the pretrained weights when it does not help.
+            if 'episodic' in registered:
+                self.finetune_mode = 'episodic'
         else:
             self.finetune_mode = finetune_mode
         if validate:
@@ -281,6 +303,32 @@ class TabularPipeline:
             "min_pos": proc_params.pop("min_pos", 50),
             "oversample_weight": proc_params.pop("oversample_weight", 5.0),
         }
+        # Experimental (0.2.5) context-sampling knobs; passed on only when given
+        # so the shipped strategies see exactly the arguments they saw before.
+        for key in _EXPERIMENTAL_SAMPLING_KEYS:
+            if key in proc_params:
+                self.context_sampling_params[key] = proc_params.pop(key)
+        self.context_prior_correction = bool(proc_params.pop("context_prior_correction", False))
+        self.context_decision = str(proc_params.pop("context_decision", "argmax"))
+        if self.context_decision not in ("argmax", "balanced"):
+            raise ValueError("context_decision must be 'argmax' or 'balanced'")
+        _strategy = self.context_sampling_params["context_sampling_strategy"]
+        if self.context_prior_correction and _strategy in (
+                "oversample_minority", "oversample_minority_then", "smote"):
+            warn_once(
+                f"context_prior_correction is meant for 'balanced' / 'soft_balanced' "
+                f"contexts; with {_strategy!r} it raised log-loss in testing.",
+                UserWarning,
+                key=f"pipeline-prior-correction:{_strategy}",
+            )
+        if _strategy == "soft_balanced" and not self.context_prior_correction:
+            warn_once(
+                "soft_balanced shifts the context class mix; without "
+                "processor_params['context_prior_correction']=True it raised log-loss "
+                "in testing.",
+                UserWarning,
+                key="pipeline-soft-balanced-no-correction",
+            )
 
         ProcessorConfig.from_dict(
             {k: v for k, v in proc_params.items() if k != 'model_params'},
@@ -350,6 +398,13 @@ class TabularPipeline:
                 if self.tuning_strategy in ['finetune', 'peft'] and hasattr(self.model, '_initialize_model_variables'):
                     self.model._initialize_model_variables()
 
+            elif self.model_name == 'Causilo15':
+                device = self.tuning_params.get('device', self.model_params.get('device', 'auto'))
+                config = {'device': device, 'tuning_strategy': self.tuning_strategy}
+                config.update(self.model_params)
+                logger.debug(f"[Pipeline] Causilo15 Config: {config}")
+                self.model = Causilo15RegressorWrapper(**config)
+
             elif self.model_name == 'TabLDM':
                 device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', None)))
                 config = {'tuning_strategy': self.tuning_strategy}
@@ -382,25 +437,49 @@ class TabularPipeline:
                 logger.debug(f"[Pipeline] TabAbax Config: {config}")
                 self.model = TabAbaxRegressorWrapper(**config)
 
+            elif self.model_name == 'LightPFN':
+                device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', None)))
+                config = {'tuning_strategy': self.tuning_strategy}
+                config.update(self.model_params)
+                config['device'] = device
+                logger.debug(f"[Pipeline] LightPFN Config: {config}")
+                self.model = LightPFNRegressorWrapper(**config)
+
+            elif self.model_name == 'PredictLM':
+                device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', None)))
+                config = {'tuning_strategy': self.tuning_strategy}
+                config.update(self.model_params)
+                config['device'] = device
+                logger.debug(f"[Pipeline] PredictLM Config: {config}")
+                self.model = PredictLMRegressorWrapper(**config)
+
+            elif self.model_name == 'Inpriora':
+                device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', None)))
+                config = {'tuning_strategy': self.tuning_strategy}
+                config.update(self.model_params)
+                config['device'] = device
+                logger.debug(f"[Pipeline] Inpriora Config: {config}")
+                self.model = InprioraRegressorWrapper(**config)
+
+            elif self.model_name == 'Nori':
+                device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', None)))
+                config = {'tuning_strategy': self.tuning_strategy}
+                config.update(self.model_params)
+                config['device'] = device
+                logger.debug(f"[Pipeline] Nori Config: {config}")
+                self.model = NoriRegressorWrapper(**config)
+
             elif self.model_name == 'ContextTab':
                 config = {'tuning_strategy': self.tuning_strategy}
                 config.update(self.model_params)
                 self.model = ConTextTabRegressorWrapper(**config)
             elif self.model_name == 'TabDPT':
+                # TabDPT v1.3: inference defaults live on the estimator
+                # (tabtune.models.tabdpt.tabtune_support); model_params override them.
                 device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', resolve_device('auto'))))
-                config = {
-                    'device': device,
-                    'compile': True,
-                    'use_flash': True,
-                    'normalizer': 'standard',
-                    'missing_indicators': False,
-                    'clip_sigma': 4.0,
-                    'feature_reduction': 'pca',
-                    'faiss_metric': 'l2',
-                    'verbose': True,
-                    'tuning_strategy': self.tuning_strategy
-                }
+                config = {'device': device, 'tuning_strategy': self.tuning_strategy}
                 config.update(self.model_params)
+                config['device'] = device
                 self.model = TabDPTRegressorWrapper(**config)
             elif self.model_name == 'Limix':
                 device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', resolve_device('auto'))))
@@ -432,7 +511,7 @@ class TabularPipeline:
                 self.model = MitraRegressorWrapper(**config)
             elif self.model_name == 'TabICLv2':
                 device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', resolve_device('auto'))))
-                config = {'device': device, 'n_jobs': 1}
+                config = {'device': device, 'n_jobs': None}
                 config.update(self.model_params)
                 self.model = TabICLv2Regressor(**config)
             elif self.model_name == 'TabFM':
@@ -468,7 +547,7 @@ class TabularPipeline:
                 if self.tuning_strategy in ['finetune', 'peft'] and hasattr(self.model, '_initialize_model_variables'):
                     self.model._initialize_model_variables()
             else:
-                raise ValueError(f"Model '{self.model_name}' does not support regression. Supported models: TabPFN, TabPFNv26, TabPFNv3, TabPFNv35, TabPFNv35Fast, Causilo, TabLDM, LimiXv2, KumoTabular, TabAbax, ContextTab, TabDPT, Mitra, Limix, TabICLv2, TabFM, XRFM, ILTM, EXAONETabular")
+                raise ValueError(f"Model '{self.model_name}' does not support regression. Supported models: TabPFN, TabPFNv26, TabPFNv3, TabPFNv35, TabPFNv35Fast, Causilo, Causilo15, TabLDM, LimiXv2, KumoTabular, TabAbax, LightPFN, Inpriora, Nori, ContextTab, TabDPT, Mitra, Limix, TabICLv2, TabFM, XRFM, ILTM, EXAONETabular, PredictLM")
         else:
             
             if self.model_name in ['TabPFN']:
@@ -521,6 +600,13 @@ class TabularPipeline:
                 if self.tuning_strategy in ['finetune', 'peft'] and hasattr(self.model, '_initialize_model_variables'):
                     self.model._initialize_model_variables()
 
+            elif self.model_name == 'Causilo15':
+                device = self.tuning_params.get('device', self.model_params.get('device', 'auto'))
+                config = {'device': device, 'tuning_strategy': self.tuning_strategy}
+                config.update(self.model_params)
+                logger.debug(f"[Pipeline] Causilo15 Config: {config}")
+                self.model = Causilo15TabTuneClassifier(**config)
+
             elif self.model_name == 'TabLDM':
                 device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', None)))
                 config = {'tuning_strategy': self.tuning_strategy}
@@ -553,12 +639,44 @@ class TabularPipeline:
                 logger.debug(f"[Pipeline] TabAbax Config: {config}")
                 self.model = TabAbaxTabTuneClassifier(**config)
 
+            elif self.model_name == 'FirePFN':
+                device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', None)))
+                config = {'tuning_strategy': self.tuning_strategy}
+                config.update(self.model_params)
+                config['device'] = device
+                logger.debug(f"[Pipeline] FirePFN Config: {config}")
+                self.model = FirePFNTabTuneClassifier(**config)
+
+            elif self.model_name == 'LightPFN':
+                device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', None)))
+                config = {'tuning_strategy': self.tuning_strategy}
+                config.update(self.model_params)
+                config['device'] = device
+                logger.debug(f"[Pipeline] LightPFN Config: {config}")
+                self.model = LightPFNTabTuneClassifier(**config)
+
+            elif self.model_name == 'PredictLM':
+                device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', None)))
+                config = {'tuning_strategy': self.tuning_strategy}
+                config.update(self.model_params)
+                config['device'] = device
+                logger.debug(f"[Pipeline] PredictLM Config: {config}")
+                self.model = PredictLMTabTuneClassifier(**config)
+
+            elif self.model_name == 'Inpriora':
+                device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', None)))
+                config = {'tuning_strategy': self.tuning_strategy}
+                config.update(self.model_params)
+                config['device'] = device
+                logger.debug(f"[Pipeline] Inpriora Config: {config}")
+                self.model = InprioraTabTuneClassifier(**config)
+
             elif self.model_name == 'ContextTab':
                 self.model = ConTextTabClassifier(**self.model_params)
     
             elif self.model_name in ['TabICL', 'OrionBix','OrionMSP', 'OrionMSPv1.5']:
                 device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', resolve_device('auto'))))
-                config = {'n_jobs': 1, 'device': device}
+                config = {'n_jobs': None, 'device': device}
                 config.update(self.model_params)
                 if self.model_name == 'TabICL':
                     self.model = TabICLClassifier(**config)
@@ -578,24 +696,13 @@ class TabularPipeline:
                         self.model._load_model()
 
             elif self.model_name == 'TabDPT':
+                # TabDPT v1.3: inference defaults live on the estimator
+                # (tabtune.models.tabdpt.tabtune_support); model_params override them.
                 device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', resolve_device('auto'))))
-                config = {
-                    'device': device,
-                    'compile': True,  
-                    'use_flash': True, 
-                    'normalizer': 'standard',
-                    'missing_indicators': False,
-                    'clip_sigma': 4.0,
-                    'feature_reduction': 'pca',
-                    'faiss_metric': 'l2',
-                    'n_ensembles': 8,
-                    'temperature': 0.8,
-                    'context_size': 512,
-                    'permute_classes': True,
-                    'seed': None,
-                }
-                config.update(self.model_params) 
-                self.model = TabDPTClassifier(**config)
+                config = {'device': device, 'tuning_strategy': self.tuning_strategy}
+                config.update(self.model_params)
+                config['device'] = device
+                self.model = TabDPTTabTuneClassifier(**config)
 
             elif self.model_name == 'Limix':
                 device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', resolve_device('auto'))))
@@ -605,7 +712,7 @@ class TabularPipeline:
 
             elif self.model_name == 'TabICLv2':
                 device = resolve_device(self.tuning_params.get('device', self.model_params.get('device', resolve_device('auto'))))
-                config = {'n_jobs': 1, 'device': device}
+                config = {'n_jobs': None, 'device': device}
                 config.update(self.model_params)
                 self.model = TabICLv2Classifier(**config)
                 if self.tuning_strategy in ('finetune', 'peft'):
@@ -647,6 +754,11 @@ class TabularPipeline:
 
             elif self.model_name in ('Mitra', 'MitraV2'):
                 pass
+            elif self.model_name == 'Nori':
+                raise ValueError(
+                    "Nori is a regression-only model (its head predicts 999 quantiles of a "
+                    "continuous target); use task_type='regression'."
+                )
             else:
                 raise ValueError(f"Model '{self.model_name}' not supported for classification.")
 
@@ -764,6 +876,7 @@ class TabularPipeline:
             kmeans_centers=int(cfg.get("kmeans_centers", 2000)),
             min_pos=int(cfg.get("min_pos", 50)),
             oversample_weight=float(cfg.get("oversample_weight", 5.0)),
+            **{k: cfg[k] for k in _EXPERIMENTAL_SAMPLING_KEYS if k in cfg},
         )
 
         logger.info(f"[Pipeline] Context sampling complete: {len(X)} -> {len(Xs)} rows")
@@ -795,6 +908,44 @@ class TabularPipeline:
         return self.processor.fit_resample(X, y)
 
 
+    def _record_context_prior(self, y_pool, y_context) -> None:
+        """Remember the pool and context class priors for the experimental
+        ``context_prior_correction`` / ``context_decision`` options."""
+        self._context_prior_state_ = None
+        if self.task_type != 'classification':
+            return
+        if not (getattr(self, 'context_prior_correction', False)
+                or getattr(self, 'context_decision', 'argmax') == 'balanced'):
+            return
+        experimental_notice(
+            "Pipeline",
+            f"context_prior_correction={self.context_prior_correction}, "
+            f"context_decision={self.context_decision!r}",
+            logger=logger,
+        )
+        classes = np.unique(np.asarray(y_context))
+        self._context_prior_state_ = {
+            'classes': classes,
+            'pool': class_prior(y_pool, classes),
+            'context': class_prior(y_context, classes),
+            'fit_counter': self._fit_counter,
+        }
+
+    def _active_context_prior(self, width: int):
+        """The recorded priors while they still describe the active context."""
+        state = getattr(self, '_context_prior_state_', None)
+        if state is None:
+            return None
+        if state['fit_counter'] != self._fit_counter or len(state['classes']) != width:
+            warn_once(
+                "context_prior_correction / context_decision skipped: the model's "
+                "context changed after fit (or its class set differs).",
+                UserWarning,
+                key="pipeline-context-prior-stale",
+            )
+            return None
+        return state
+
     @logged_operation()
     def fit(self, X: pd.DataFrame, y: pd.Series) -> "TabularPipeline":
         """Fit the preprocessing pipeline and adapt the model.
@@ -821,6 +972,7 @@ class TabularPipeline:
         X_fit, y_fit = self._apply_resampling_if_configured(X_fit, y_fit)
         self.X_context_train_ = X_fit.copy()
         self.y_context_train_ = y_fit.copy()
+        self._record_context_prior(y, y_fit)
 
         log_event(logger, "data_received", "Tabular data received",
                   rows=len(X), features=X.shape[1])
@@ -1016,13 +1168,13 @@ class TabularPipeline:
                     logger.debug("[Pipeline] Fit process complete")
                     return self
  
-                if self.tuning_strategy == "finetune":
+                if self.tuning_strategy in ("finetune", "peft"):
                     logger.info(f"[Pipeline] Fine-tuning {self.model_name} regressor (processed data -> TuningManager)")
                     self.model = self.tuner.tune(
                         self.model,
                         X_to_tune,
                         y_to_tune,
-                        strategy="finetune",
+                        strategy=self.tuning_strategy,
                         params=self.tuning_params,
                         processor=self.processor,
                      )
@@ -1316,6 +1468,16 @@ class TabularPipeline:
             RuntimeError: If called before :meth:`fit`.
 
         """
+        if self.task_type == 'classification' and getattr(self, '_context_prior_state_', None):
+            proba = self.predict_proba(X)
+            state = self._active_context_prior(proba.shape[1])
+            if state is not None:
+                if self.context_decision == 'balanced':
+                    prior = state['pool'] if self.context_prior_correction else state['context']
+                    idx = balanced_decision(proba, prior)
+                else:
+                    idx = np.argmax(proba, axis=1)
+                return state['classes'][idx]
         return self.cache.get_or_compute(
             self._cache_scope(), X, "predict", lambda: self._predict_uncached(X)
         )
@@ -1336,9 +1498,15 @@ class TabularPipeline:
             NotImplementedError: For regression pipelines.
 
         """
-        return self.cache.get_or_compute(
+        proba = self.cache.get_or_compute(
             self._cache_scope(), X, "predict_proba", lambda: self._predict_proba_uncached(X)
         )
+        if getattr(self, 'context_prior_correction', False) and getattr(
+                self, '_context_prior_state_', None):
+            state = self._active_context_prior(np.asarray(proba).shape[1])
+            if state is not None:
+                proba = prior_correct(proba, source=state['context'], target=state['pool'])
+        return proba
 
     def uncertainty_report(
         self,
@@ -1350,6 +1518,7 @@ class TabularPipeline:
         alpha: float = 0.1,
         n_bins: int = 15,
         method: str = 'lac',
+        extended: bool = False,
     ) -> Dict[str, float]:
         """Summarise this pipeline's uncertainty behaviour in one dict.
 
@@ -1379,6 +1548,12 @@ class TabularPipeline:
             n_bins: Confidence buckets for ECE/MCE.
             method: Conformal score for classification: ``'lac'`` (smallest
                 sets) or ``'aps'`` (adaptive sets).
+            extended: Also report the extra metrics of
+                :func:`tabtune.uncertainty.uncertainty_report` (``log_loss``,
+                calibration/refinement split, ``smooth_ece``, ``classwise_ece``,
+                ``aurc``/``augrc``; for regression ``interval_score``, ``pit_ks``,
+                ``quantile_score``). Off by default; the default report is
+                unchanged.
 
         Returns:
             Metric mapping as described above.
@@ -1412,6 +1587,7 @@ class TabularPipeline:
             alpha=alpha,
             n_bins=n_bins,
             method=method,
+            extended=extended,
         )
 
     def _predict_uncached(self, X: pd.DataFrame) -> np.ndarray:
@@ -1454,7 +1630,7 @@ class TabularPipeline:
             return predictions
             
 
-        if isinstance(self.model, (CausiloTabTuneClassifier, TabLDMTabTuneClassifier, LimiXV2Classifier, KumoTabularClassifier, TabAbaxTabTuneClassifier)):
+        if isinstance(self.model, (CausiloTabTuneClassifier, TabLDMTabTuneClassifier, LimiXV2Classifier, KumoTabularClassifier, TabAbaxTabTuneClassifier, InprioraTabTuneClassifier, PredictLMTabTuneClassifier, Causilo15TabTuneClassifier, LightPFNTabTuneClassifier, FirePFNTabTuneClassifier)):
             logger.debug(f"[Pipeline] Using model's native in-context prediction for {type(self.model).__name__}")
             X_processed = self.processor.transform(X)
             predictions = self.model.predict(X_processed)
@@ -1577,8 +1753,9 @@ class TabularPipeline:
 
         Supported by the models whose regression head outputs a predictive
         distribution: the TabPFN family (v2, v2.6, v3, v3.5, v3.5-fast; the
-        quantiles of TabPFN's bar distribution) and TabICLv2 (its quantile
-        head). Other models raise ``NotImplementedError``; wrap them in
+        quantiles of TabPFN's bar distribution), TabICLv2 (its quantile
+        head), TabDPT (its bar distribution), and Nori, LightPFN, Causilo and
+        Causilo15 (their 999-level quantile heads). Other models raise ``NotImplementedError``; wrap them in
         :class:`~tabtune.uncertainty.ConformalRegressor` for intervals.
 
         Args:
@@ -1617,14 +1794,32 @@ class TabularPipeline:
             X_processed = self.processor.transform(X)
             predictions = self.model.predict(X_processed, output_type="quantiles", quantiles=quantiles)
             result = {q: np.asarray(pred) for q, pred in zip(quantiles, predictions)}
+        elif isinstance(self.model, TabDPTRegressorWrapper):
+            # TabDPT v1.3 predicts a bar distribution; quantiles are read off its CDF.
+            predictions = self.model.predict(self.processor.transform(X), output_type="quantiles", quantiles=quantiles)
+            result = {q: np.asarray(pred) for q, pred in zip(quantiles, predictions)}
         elif isinstance(self.model, TabICLv2Regressor):
             predictions = np.asarray(self.model.predict(X, output_type="quantiles", alphas=quantiles))
             predictions = predictions.reshape(len(X), len(quantiles))
             result = {q: predictions[:, j] for j, q in enumerate(quantiles)}
+        elif isinstance(self.model, NoriRegressorWrapper):
+            # Interpolated from Nori's native 999-level quantile bank; levels must lie in (0, 1).
+            predictions = self.model.predict_quantiles(self.processor.transform(X), quantiles=quantiles)
+            result = {q: predictions[:, j] for j, q in enumerate(quantiles)}
+        elif isinstance(self.model, LightPFNRegressorWrapper):
+            # Interpolated from LightPFN's native 999-level quantile head.
+            predictions = np.asarray(self.model.predict_quantiles(self.processor.transform(X), quantiles=quantiles))
+            result = {q: predictions[:, j] for j, q in enumerate(quantiles)}
+        elif isinstance(self.model, (CausiloRegressorWrapper, Causilo15RegressorWrapper)):
+            # Causilo 1.0 / 1.5 regressors predict 999 native quantiles; levels must lie in (0, 1).
+            predictions = np.asarray(self.model.predict(self.processor.transform(X), output_type="quantiles",
+                                                        quantiles=quantiles))
+            result = {q: predictions[:, j] for j, q in enumerate(quantiles)}
         else:
             raise NotImplementedError(
                 f"Quantile prediction is not yet supported for {self.model_name}. "
-                "Supported: TabPFN (v2, v2.6, v3, v3.5, v3.5-fast) and TabICLv2; use "
+                "Supported: TabPFN (v2, v2.6, v3, v3.5, v3.5-fast), TabICLv2, TabDPT, Nori, LightPFN, "
+                "Causilo and Causilo15; use "
                 "tabtune.uncertainty.ConformalRegressor for intervals with other models."
             )
         logger.info("[Pipeline] Quantile prediction complete")
@@ -1656,7 +1851,7 @@ class TabularPipeline:
         lower_quantile = alpha / 2
         upper_quantile = 1 - alpha / 2
         
-        if isinstance(self.model, TabPFNRegressorWrapper):
+        if isinstance(self.model, (TabPFNRegressorWrapper, TabDPTRegressorWrapper)):
             mean_pred = self.predict(X)
             quantiles = [lower_quantile, upper_quantile]
             # Same features the model was fitted on (and that predict() uses).
@@ -1713,7 +1908,7 @@ class TabularPipeline:
             return self.model.predict_proba(self.processor.transform(X))
             
         
-        if isinstance(self.model, (CausiloTabTuneClassifier, TabLDMTabTuneClassifier, LimiXV2Classifier, KumoTabularClassifier, TabAbaxTabTuneClassifier)):
+        if isinstance(self.model, (CausiloTabTuneClassifier, TabLDMTabTuneClassifier, LimiXV2Classifier, KumoTabularClassifier, TabAbaxTabTuneClassifier, InprioraTabTuneClassifier, PredictLMTabTuneClassifier, Causilo15TabTuneClassifier, LightPFNTabTuneClassifier, FirePFNTabTuneClassifier)):
             logger.debug(f"[Pipeline] Using model's native predict_proba for {type(self.model).__name__}")
             return self.model.predict_proba(self.processor.transform(X))
 
@@ -2630,6 +2825,11 @@ class TabularPipeline:
         else:
             # Classification fairness metrics (existing code)
             y_test_encoded, predictions_encoded = self._get_encoded_labels(y_test, predictions)
+            from fairlearn.metrics import (
+                demographic_parity_difference,
+                equal_opportunity_difference,
+                equalized_odds_difference,
+            )
 
             spd = demographic_parity_difference(
                 y_true=y_test_encoded, y_pred=predictions_encoded, sensitive_features=sensitive_features

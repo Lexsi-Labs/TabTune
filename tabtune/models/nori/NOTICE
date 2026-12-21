@@ -1,0 +1,39 @@
+Nori (as vendored in TabTune)
+Copyright 2026 Synthefy
+
+This directory contains a modified subset of synthefy-nori 0.25.0 and two
+modules of synthefy 10.0.0, both by Synthefy and licensed under the Apache
+License, Version 2.0 (see LICENSE and licenses/Apache-2.0.txt). The list of
+copied files and every modification TabTune made is in PROVENANCE.md
+(Apache-2.0 section 4(b)). tabtune_support.py and __init__.py are TabTune's.
+
+No model weights are included. TabTune downloads them on demand from the
+Hugging Face Hub (Synthefy/Nori-1-5, Synthefy/Nori, Synthefy/Nori-30M,
+Synthefy/Nori-100M) at pinned commits; their model cards declare Apache-2.0.
+
+------------------------------------------------------------------------------
+Upstream NOTICE (synthefy-nori 0.25.0), relevant parts
+------------------------------------------------------------------------------
+
+Nori
+Copyright 2026 Synthefy
+
+This product includes software developed by Synthefy and is licensed under
+the Apache License, Version 2.0.
+
+LimiX
+  Source:   https://github.com/limix-ldm-ai/LimiX
+  License:  Apache License, Version 2.0 (see licenses/Apache-2.0.txt)
+
+  This codebase originated as a fork of LimiX and has since substantially
+  diverged. MODIFICATIONS: numerous source files derived from LimiX have been
+  changed by Synthefy, including renaming the upstream `LimiX*` classes to
+  `Nori*` and reworking training, inference, and data-generation code.
+
+  LimiX does not distribute a NOTICE file, so there are no upstream NOTICE
+  contents to propagate. (The LimiX-2M model that upstream uses as an optional
+  training-time filter is not part of this subset.)
+
+The upstream NOTICE also credits TabICL (BSD-3-Clause; synthetic-prior
+training code), tabpfn-time-series, AutoGluon and Chronos (Apache-2.0;
+time-series features). None of those files are in this subset.

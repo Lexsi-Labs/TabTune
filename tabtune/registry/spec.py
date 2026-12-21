@@ -67,16 +67,35 @@ class CapabilityEnvelope:
     ``max_features`` rather than instead of them. Several recent checkpoints
     (TabPFN-3 in particular) advertise a *budget* that trades rows against
     features, so a single scalar row cap would misrepresent them.
+
+    Three row numbers are kept apart. ``max_rows`` is the conservative,
+    validated limit that :meth:`check` and the Scale Engine's default plans
+    use. ``run_rows`` is the larger context the authors document running the
+    model with (their recommended or measured operating limit), when it is
+    larger than ``max_rows``; ``pretrained_rows`` is the largest context it
+    was pretrained on or benchmark-validated with, so anything above it is
+    length generalisation. ``run_rows`` and ``pretrained_rows`` are
+    informational: :meth:`check` never reads them, and the Scale Engine uses
+    them as the row budget only on request
+    (``ScalePlan.auto(..., row_limit="runs" | "pretrained")``).
+    ``manages_context`` marks models that reduce an oversized context
+    themselves (per-query retrieval or per-member subsampling inside the
+    model), so an external context strategy would fragment it a second time;
+    the Scale Engine acts on it only with ``row_limit="runs"``.
     """
 
     max_classes: int | None = None
     max_features: int | None = None
     max_rows: int | None = None
     max_cells: int | None = None
+    pretrained_rows: int | None = None
+    run_rows: int | None = None
+    manages_context: bool = False
     min_rows: int = 2
     native_nan: bool = False
     native_text: bool = False
     native_categorical: bool = False
+    requires_cuda: bool = False
     notes: str = ""
 
     def check(
@@ -325,6 +344,9 @@ class ModelSpec:
                 "max_features": self.envelope.max_features,
                 "max_rows": self.envelope.max_rows,
                 "max_cells": self.envelope.max_cells,
+                "pretrained_rows": self.envelope.pretrained_rows,
+                "run_rows": self.envelope.run_rows,
+                "manages_context": self.envelope.manages_context,
                 "min_rows": self.envelope.min_rows,
                 "native_nan": self.envelope.native_nan,
                 "native_text": self.envelope.native_text,

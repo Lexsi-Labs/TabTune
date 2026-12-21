@@ -55,6 +55,7 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
         experimental=frozenset({"peft"}),
         preprocessor_key="tabpfn_special",
         envelope=CapabilityEnvelope(
+            pretrained_rows=10_000,
             max_classes=10,
             max_features=500,
             max_rows=10_000,
@@ -95,6 +96,11 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
         finetune_modes=frozenset({"meta-learning", "sft", "native", "turn_by_turn"}),
         preprocessor_key="tabpfn_special",
         envelope=CapabilityEnvelope(
+            pretrained_rows=50_000,
+            run_rows=50_000,
+            notes=("Model card and the vendored v2.5/2.6 inference config: pre-training limits "
+                   "50,000 rows, 2,000 features (500 sampled per estimator), 10 classes; not tested "
+                   "above 50,000 rows. A later vendor table lists 100,000 rows (unverified here)."),
             max_classes=10,
             max_features=500,
             max_rows=10_000,
@@ -128,6 +134,7 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
         finetune_modes=frozenset({"meta-learning", "sft", "native", "turn_by_turn"}),
         preprocessor_key="tabpfn_special",
         envelope=CapabilityEnvelope(
+            pretrained_rows=1_000_000,
             max_classes=160,
             max_features=20_000,
             max_rows=1_000_000,
@@ -167,18 +174,23 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
         regression_strategies=_REG_FT,
         finetune_modes=frozenset({"meta-learning", "sft", "native", "turn_by_turn"}),
         preprocessor_key="tabpfn_special",
-        # Limits are left undeclared rather than copied from v3: this module's
-        # rule is that an unverified limit is not invented, and v3.5's class
-        # ceiling, feature count and cell budget have not been measured here.
+        # Class ceiling and cell budget are left undeclared rather than copied
+        # from v3: this module's rule is that an unverified limit is not invented.
         envelope=CapabilityEnvelope(
+            # rows / features: the vendor's 'recommended limits for strong performance, not
+            # computational limits' (TabPFN-3.5 report Fig. 1a: 1M rows, 6,000 features); the
+            # code guardrail is 20,000 features. max_rows / max_features stay undeclared until
+            # measured here; the vendor row limit is the opt-in run_rows.
+            run_rows=1_000_000,
+            pretrained_rows=1_000_000,
             native_nan=True,
             native_text=True,
             native_categorical=True,
             notes=(
                 "v3.5 preprocessing handles text and datetime columns natively "
-                "through skrub. Row/feature/cell limits unverified for this "
-                "release; v3 advertises a cell budget (~1M x 200, 100k x 2,000, "
-                "1k x 20,000) rather than a row cap."
+                "through skrub. The vendor recommends up to 1M rows and 6,000 features "
+                "(code guardrail 20,000 features; run_rows records the rows); the class "
+                "ceiling and any cell budget are unverified for this release."
             ),
         ),
         license=LicenseSpec(
@@ -210,10 +222,17 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
         finetune_modes=frozenset({"meta-learning", "sft", "native", "turn_by_turn"}),
         preprocessor_key="tabpfn_special",
         envelope=CapabilityEnvelope(
+            # rows / features: the vendor's 'recommended limits for strong performance, not
+            # computational limits' (TabPFN-3.5 report Fig. 1a: 1M rows, 6,000 features); the
+            # code guardrail is 20,000 features. max_rows / max_features stay undeclared until
+            # measured here; the vendor row limit is the opt-in run_rows.
+            run_rows=1_000_000,
+            pretrained_rows=1_000_000,
             native_nan=True,
             native_text=True,
             native_categorical=True,
-            notes="Shares the v3.5 runtime; limits unverified.",
+            notes="Shares the v3.5 runtime and its vendor-recommended row / feature limits "
+                  "(1M rows, 6,000 features; run_rows records the rows).",
         ),
         license=LicenseSpec(
             name="tabpfn-3-5-license-v1.0 (non-commercial)",
@@ -277,6 +296,57 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
         paper="https://huggingface.co/nums-ai/causilo",
         weights="nums-ai/causilo",
     ),
+    # ----------------------------------------------------------- Causilo15
+    ModelSpec(
+        name="Causilo15",
+        family="icl",
+        aliases=("Causilo1.5", "causilo-1.5", "Causilo-1.5"),
+        summary=(
+            "Nums AI Causilo 1.5: eight paired column/row attention layers over "
+            "Fourier and context-ECDF cell embeddings, then 24 target-conditioned "
+            "prediction layers; 10 native classes (ECOC beyond) and a 999-quantile "
+            "regression head. Four (classification) / eight (regression) feature-view "
+            "ensemble members by default."
+        ),
+        classification_strategies=_ICL_CLS,
+        regression_strategies=frozenset({"inference", "finetune", "peft"}),
+        # Inference-only upstream; TabTune trains the same modules through a
+        # differentiable replay of the direct forward under the validated
+        # episodic driver.
+        finetune_modes=frozenset({"meta-learning"}),
+        preprocessor_key="causilo15_special",
+        envelope=CapabilityEnvelope(
+            native_nan=True,
+            native_categorical=True,
+            notes=(
+                "No published row or feature limit: all context rows are used by "
+                "default and upstream suggests max_context=200_000 to sample larger "
+                "tables. Ten native class slots; more classes use error-correcting "
+                "output codes (one member per code row), so max_classes is left None. "
+                "String, boolean and categorical columns are encoded inside fit; "
+                "datetime/duration columns must be encoded first. ~275M parameters "
+                "(1.1 GB float32 per task)."
+            ),
+        ),
+        license=LicenseSpec(
+            name="Apache-2.0 code / Nums AI Model License weights (non-commercial)",
+            commercial_use_ok=False,
+            requires_attribution=True,
+            url="https://huggingface.co/nums-ai/causilo-1.5/blob/669e341ffaaa1c0d2373aa952dd514ecce23516f/LICENSE",
+            notes=(
+                "Code Apache-2.0. Weights under the Nums AI Model License: research, "
+                "testing and evaluation for non-commercial purposes only; commercial or "
+                "production use of the model, derivatives (fine-tuned weights and LoRA "
+                "adapters included) or outputs, and any hosted/API/SaaS service (paid or "
+                "free), need a separate license from Nums AI. Redistribution of "
+                "derivatives must carry the license and a description of the changes. "
+                "Checked 2026-12-15 against the model card and LICENSE."
+            ),
+        ),
+        commercial_alternatives=_COMMERCIAL_FALLBACKS,
+        paper="https://arxiv.org/abs/2612.08668",
+        weights="nums-ai/causilo-1.5",
+    ),
     # -------------------------------------------------------------- TabLDM
     ModelSpec(
         name="TabLDM",
@@ -297,6 +367,7 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
         finetune_modes=frozenset({"meta-learning"}),
         preprocessor_key="tabldm_special",
         envelope=CapabilityEnvelope(
+            pretrained_rows=60_000,
             native_nan=True,
             native_categorical=True,
             notes=(
@@ -341,7 +412,13 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
         classification_strategies=_ICL_CLS,
         finetune_modes=frozenset({"meta-learning", "sft"}),
         preprocessor_key="tabicl_special",
-        envelope=CapabilityEnvelope(native_nan=True),
+        envelope=CapabilityEnvelope(
+            # 'can effectively handle datasets up to 500K samples' (TabICL paper); pretrained
+            # on contexts up to 60K rows
+            run_rows=500_000,
+            pretrained_rows=60_000,
+            native_nan=True,
+        ),
         license=LicenseSpec(
             name="BSD-3-Clause",
             commercial_use_ok=True,
@@ -361,10 +438,15 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
         finetune_modes=frozenset({"meta-learning", "sft", "turn_by_turn"}),
         preprocessor_key="tabiclv2_special",
         envelope=CapabilityEnvelope(
+            pretrained_rows=48_000,
+            run_rows=1_000_000,
             max_features=2_000,
             max_rows=500_000,
             native_nan=True,
-            notes="Upstream supports 500k rows via CPU/disk offloading of the KV cache.",
+            notes=("Upstream supports 500k rows via CPU/disk offloading of the KV cache. Authors "
+                   "ran 1M x 500 with memory-mapped disk offloading (TabICLv2 paper Sec. 4.2) "
+                   "and report good results up to ~600K rows; pretrained on 300-48K rows "
+                   "(README; the docs say 60K) and 2-100 columns."),
         ),
         license=LicenseSpec(
             name="BSD-3-Clause",
@@ -532,21 +614,40 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
     ModelSpec(
         name="TabDPT",
         family="denoising",
-        aliases=("Tab-DPT",),
-        summary="Denoising pre-training transformer with retrieval-based context.",
+        aliases=("Tab-DPT", "TabDPT-1.3", "TabDPT-v1.3", "TabDPT-Turbo", "Layer6-TabDPT"),
+        summary=(
+            "Layer 6 TabDPT v1.3: a 32-layer in-context transformer pre-trained on real tables "
+            "with retrieval and self-supervision. Per-layer label embeddings, gated attention "
+            "with length-scaled temperature and a 2048-bin bar-distribution regression head. "
+            "v1.2 (TabDPT-Turbo) introduced the fast stacked-context inference that v1.3 keeps."
+        ),
         classification_strategies=_ICL_CLS,
-        regression_strategies=_REG_FT,
-        finetune_modes=frozenset({"meta-learning", "sft", "turn_by_turn"}),
+        regression_strategies=frozenset({"inference", "finetune", "peft"}),
+        finetune_modes=frozenset({"meta-learning", "sft", "turn_by_turn", "episodic"}),
         preprocessor_key="tabdpt_special",
-        envelope=CapabilityEnvelope(),
+        envelope=CapabilityEnvelope(
+            manages_context=True,
+            notes=(
+                "The v1.3 checkpoint has 16 native class slots and 128 feature inputs. Wider "
+                "tables are reduced by PCA (or feature subsampling), more classes use mixed-radix "
+                "ensembling at inference (fine-tuning is limited to 16). Training rows beyond "
+                "context_size (default 2048) are subsampled per ensemble member, or retrieved "
+                "per test row with context_reduction='retrieval'."
+            ),
+        ),
         license=LicenseSpec(
-            name="see upstream",
-            commercial_use_ok=None,
-            url="https://github.com/layer6ai-labs/TabDPT-inference",
-            notes="TabTune has not verified the weight license; confirm upstream.",
+            name="Apache-2.0 (weights and code)",
+            commercial_use_ok=True,
+            requires_attribution=True,
+            url="https://huggingface.co/Layer6/TabDPT",
+            notes=(
+                "The Hugging Face model card and LICENSE of Layer6/TabDPT are Apache-2.0, as is the "
+                "tabdpt inference package (layer6ai-labs/TabDPT-inference). Apache-2.0 requires "
+                "keeping the licence and notices when redistributing."
+            ),
         ),
         paper="https://arxiv.org/abs/2410.18164",
-        weights="layer6ai-labs/TabDPT",
+        weights="Layer6/TabDPT",
     ),
     # ---------------------------------------------------------------- LimiX
     ModelSpec(
@@ -595,6 +696,9 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
         finetune_modes=frozenset({"meta-learning"}),
         preprocessor_key="kumo_special",
         envelope=CapabilityEnvelope(
+            # default inference subsamples each estimator to 200K rows above 200K
+            run_rows=200_000,
+            pretrained_rows=60_000,
             native_nan=True,
             native_categorical=True,
             notes=(
@@ -701,6 +805,233 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
         paper="https://arxiv.org/abs/2611.00562",
         weights="tababax-ai/TabAbax",
     ),
+    # ------------------------------------------------------------- LightPFN
+    ModelSpec(
+        name="LightPFN",
+        family="hub-and-spoke-icl",
+        aliases=("LightPFN2", "LightPFN-2", "LightPFN-v2"),
+        summary=(
+            "LightPFN 2: 27.5M-parameter classifier and 27.7M-parameter quantile "
+            "regressor pretrained only on synthetic data. Column, row and refinement "
+            "stages compress each row; hub-and-spoke ICL (a rotating hub of context "
+            "rows plus one linear-attention block) keeps context cost linear in rows; "
+            "a retrieval decoder reads the context labels. Eight ensemble members."
+        ),
+        classification_strategies=_ICL_CLS,
+        regression_strategies=frozenset({"inference", "finetune", "peft"}),
+        finetune_modes=frozenset({"meta-learning"}),
+        preprocessor_key="lightpfn_special",
+        envelope=CapabilityEnvelope(
+            manages_context=True,
+            pretrained_rows=60_000,
+            native_nan=True,
+            native_categorical=True,
+            notes=(
+                "2 to 10 classes natively (with a one-vs-rest / one-vs-one decomposition "
+                "by default); more classes use three balanced class hierarchies at "
+                "inference (fine-tuning is limited to ten). Regression predicts 999 "
+                "quantiles; predict() returns their integrated mean. Pretrained on "
+                "synthetic tables of up to 60,000 rows and 500 features; by default "
+                "wider tables are screened to 500 columns (max_features=None keeps all) "
+                "and the context is subsampled per member above 20,000 (classifier) / "
+                "50,000 (regressor) rows on CPU and 200,000-500,000 rows on GPU "
+                "(max_context=None disables it; upstream reports runs up to 20M rows on "
+                "a 96 GB GPU)."
+            ),
+        ),
+        license=LicenseSpec(
+            name="Apache-2.0 (code and weights)",
+            commercial_use_ok=True,
+            requires_attribution=True,
+            url="https://huggingface.co/ueuegio/LightPFN",
+            notes=(
+                "The model card and repository state Apache-2.0 for code and weights, "
+                "with an attribution NOTICE (shipped in the vendored tree). Trained from "
+                "scratch on synthetic data only, without distillation. Checked 2026-12-15 "
+                "at HF revision 3801e7d0."
+            ),
+        ),
+        paper="https://github.com/GioOtto/LightPFN/blob/main/paper/LightPFN2_paper.pdf",
+        weights="ueuegio/LightPFN",
+    ),
+    # ------------------------------------------------------------ PredictLM
+    ModelSpec(
+        name="PredictLM",
+        family="icl",
+        aliases=("predictlm", "PredictLM-v11"),
+        summary=(
+            "ZeroOne Research PredictLM v11: one row/column alternating-attention "
+            "trunk with a masked-softmax classification branch and a 1,024-bin "
+            "bar-distribution regression branch, pretrained on synthetic SCM and "
+            "Gaussian-copula tasks. size='base' (26.2M, default) or 'mini' (13.6M, "
+            "distilled with cross-layer sharing)."
+        ),
+        classification_strategies=_ICL_CLS,
+        regression_strategies=frozenset({"inference", "finetune", "peft"}),
+        finetune_modes=frozenset({"meta-learning"}),
+        preprocessor_key="predictlm_special",
+        envelope=CapabilityEnvelope(
+            max_classes=10,
+            max_features=128,
+            max_rows=1024,
+            notes=(
+                "Ten class slots; more classes raise. Columns beyond the first 128 are "
+                "ignored. The context holds at most 1,024 rows: larger training sets are "
+                "subsampled once (seeded) and that subset is the context for every "
+                "prediction. Numeric features only upstream; the TabTune estimator "
+                "ordinal-encodes non-numeric columns and fills missing cells with the "
+                "training mean. Limits from the model cards and V11Config."
+            ),
+        ),
+        license=LicenseSpec(
+            name="Apache-2.0 (weights and code)",
+            commercial_use_ok=True,
+            url="https://huggingface.co/zerooneresearch/predictlm-base-26m",
+            notes=(
+                "Both model cards (predictlm-base-26m, predictlm-mini-13m) state "
+                "Apache-2.0 for the weights, commercial use allowed; the repos ship the "
+                "Apache-2.0 LICENSE (Copyright 2026 ZeroOne Research), which also covers "
+                "the vendored predictlm_v11 code. Checked 2026-12-15 at the pinned commits."
+            ),
+        ),
+        paper="https://huggingface.co/zerooneresearch/predictlm-base-26m",
+        weights="zerooneresearch/predictlm-base-26m",
+    ),
+    # ------------------------------------------------------------- Inpriora
+    ModelSpec(
+        name="Inpriora",
+        family="icl",
+        aliases=("InPriora", "inpriora"),
+        summary=(
+            "Ant Group Inpriora: an in-context model trained on synthetic data that "
+            "encodes cells with context-adaptive Fourier features plus a per-column "
+            "rank channel, refines group tokens with induced attention, and reads "
+            "out through a dual-branch ICL transformer with separate context and "
+            "query projections. Eight ensemble views by default; regression "
+            "predicts a 5000-bucket distribution."
+        ),
+        classification_strategies=_ICL_CLS,
+        regression_strategies=frozenset({"inference", "finetune", "peft"}),
+        finetune_modes=frozenset({"meta-learning"}),
+        preprocessor_key="inpriora_special",
+        envelope=CapabilityEnvelope(
+            native_nan=True,
+            native_categorical=True,
+            notes=(
+                "Ten native class slots; more classes use mixed-radix label views and "
+                "hierarchical classification at inference (fine-tuning is limited to "
+                "ten). Upstream documents no row or feature limit. String, categorical "
+                "and boolean columns are ordinal-encoded inside fit."
+            ),
+        ),
+        license=LicenseSpec(
+            name="Apache-2.0 (weights and code)",
+            commercial_use_ok=True,
+            requires_attribution=True,
+            url="https://huggingface.co/ai-for-data/inpriora",
+            notes=(
+                "The model card and LICENSE of ai-for-data/inpriora release the weights "
+                "under Apache-2.0 (checked at revision 8c41fb1a). Apache-2.0 requires "
+                "keeping the NOTICE; TabICL-derived code keeps its BSD-3-Clause notice "
+                "and the bucket distribution its TabPFN Apache-2.0 notice."
+            ),
+        ),
+        paper="https://github.com/ai-for-data/inpriora",
+        weights="ai-for-data/inpriora",
+    ),
+    # ----------------------------------------------------------------- Nori
+    ModelSpec(
+        name="Nori",
+        family="icl",
+        aliases=("Nori1.5", "Nori-1-5", "nori"),
+        summary=(
+            "Synthefy Nori: a LimiX-derived in-context regression model whose head "
+            "predicts 999 quantiles of the target. Nori-1.5 (default) is a 21M-parameter "
+            "two-phase cell/row transformer; Nori-6M, -30M and -100M are selectable "
+            "with model_params={'checkpoint': ...}. predict() returns the mean, "
+            "predict_quantiles()/predict_interval() expose the distribution."
+        ),
+        classification_strategies=frozenset(),
+        regression_strategies=frozenset({"inference", "finetune", "peft"}),
+        finetune_modes=frozenset({"meta-learning"}),
+        preprocessor_key="nori_special",
+        envelope=CapabilityEnvelope(
+            # benchmarked by its authors with up to 50,000 context rows; larger contexts are
+            # trimmed inside the model by an element budget that depends on device memory
+            run_rows=50_000,
+            native_nan=True,
+            native_categorical=True,
+            notes=(
+                "Regression only. No hard row or column cap: contexts above 50,000 "
+                "rows switch to the bundled large-context policy, ensemble members "
+                "subsample to at most 500 features and project wide tables with SVD, "
+                "and an elements budget subsamples the context to fit memory. "
+                "Categorical and missing values are handled inside the model's own "
+                "per-member pipeline; text columns need the optional "
+                "sentence-transformers package."
+            ),
+        ),
+        license=LicenseSpec(
+            name="Apache-2.0 (code and weights)",
+            commercial_use_ok=True,
+            url="https://huggingface.co/Synthefy/Nori-1-5",
+            notes=(
+                "synthefy-nori 0.25.0 and all four model cards (Nori, Nori-1-5, "
+                "Nori-30M, Nori-100M) are Apache-2.0. The model code derives from "
+                "LimiX (Apache-2.0); see the vendored NOTICE and PROVENANCE.md."
+            ),
+        ),
+        paper="https://doi.org/10.5281/zenodo.20710462",
+        weights="Synthefy/Nori-1-5",
+    ),
+    # -------------------------------------------------------------- FirePFN
+    ModelSpec(
+        name="FirePFN",
+        family="hybrid-ssm-icl",
+        aliases=("Fire-PFN", "firepfn"),
+        summary=(
+            "LUH-AI FirePFN: the frozen Kumo-Tabular cell encoder feeding a row "
+            "backbone of bidirectional Mamba-3 SSM (Hydra2), linear-attention and "
+            "Gated DeltaNet mixers with linear cost in the context size, then "
+            "cross-attention from the query rows to the context. Classification only."
+        ),
+        classification_strategies=_ICL_CLS,
+        regression_strategies=frozenset(),
+        finetune_modes=frozenset({"meta-learning"}),
+        preprocessor_key="firepfn_special",
+        envelope=CapabilityEnvelope(
+            manages_context=True,
+            pretrained_rows=32_768,
+            native_nan=True,
+            native_categorical=True,
+            requires_cuda=True,
+            notes=(
+                "Requires CUDA (Triton kernels for the SSM/DeltaNet layers); on CPU it "
+                "runs only via the slow pure-torch reference path with allow_cpu=True. "
+                "Ten native class slots; more classes use the class tree (default), "
+                "ECOC or one-vs-rest at inference (fine-tuning is limited to ten). "
+                "Tables wider than 200 features are reduced by feature selection; "
+                "contexts above 100,000 rows are split into disjoint stratified parts "
+                "per ensemble member (trained on contexts up to 32,768 rows). "
+                "Categorical columns are ordinal-encoded inside fit; NaNs pass through."
+            ),
+        ),
+        license=LicenseSpec(
+            name="BSD-3-Clause (code, FirePFN weights) / OpenMDW-1.1 (Kumo-Tabular encoder weights)",
+            commercial_use_ok=True,
+            requires_attribution=True,
+            url="https://huggingface.co/LUHAI/FirePFN",
+            notes=(
+                "The checkpoint combines FirePFN-trained parameters (BSD-3-Clause) with "
+                "the frozen nvidia/Kumo-Tabular row encoder (OpenMDW-1.1); both permit "
+                "commercial use with their notices. Vendored kernels are Apache-2.0 "
+                "(mamba-ssm) and MIT (flash-linear-attention, Hydra); see the vendored "
+                "NOTICE, LICENSES/ and PROVENANCE.md."
+            ),
+        ),
+        paper="https://arxiv.org/abs/2612.05628",
+        weights="LUHAI/FirePFN",
+    ),
     # ---------------------------------------------------------------- TabFM
     ModelSpec(
         name="TabFM",
@@ -715,6 +1046,7 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
         finetune_modes=frozenset({"meta-learning", "sft", "turn_by_turn"}),
         preprocessor_key="tabfm_special",
         envelope=CapabilityEnvelope(
+            pretrained_rows=16_384,
             max_classes=10,
             max_features=500,
             notes=(
@@ -839,6 +1171,7 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
         experimental=frozenset({"regression"}),
         preprocessor_key="exaone_special",
         envelope=CapabilityEnvelope(
+            pretrained_rows=50_000,
             max_features=100,
             max_rows=100_000,
             native_nan=True,

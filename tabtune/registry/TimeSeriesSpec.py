@@ -67,6 +67,9 @@ class TimeSeriesModelSpec:
             ``False``, a schema naming any covariate is rejected.
         supports_categorical_covariates: Whether non-numeric covariates are
             understood. Only meaningful when ``supports_covariates``.
+        supports_text: Whether forecasts can be steered by text passed to
+            ``TimeSeriesPipeline.predict(text=...)``. When ``False``, such a
+            call is rejected.
         dependency_extra: For adapters backed by an optional pip package: the
             ``pip install 'tabtune[<extra>]'`` extra named in the import error
             when that package is missing. ``None`` for vendored models.
@@ -93,6 +96,7 @@ class TimeSeriesModelSpec:
     supports_multivariate: bool = False
     supports_covariates: bool = False
     supports_categorical_covariates: bool = False
+    supports_text: bool = False
     dependency_extra: str | None = None
     license: LicenseSpec = field(default_factory=lambda: LicenseSpec(name="unknown"))
     checkpoint_licenses: tuple[tuple[str, LicenseSpec], ...] = ()
@@ -124,6 +128,7 @@ class TimeSeriesModelSpec:
             "supports_multivariate": self.supports_multivariate,
             "supports_covariates": self.supports_covariates,
             "supports_categorical_covariates": self.supports_categorical_covariates,
+            "supports_text": self.supports_text,
             "dependency_extra": self.dependency_extra,
             "license": _license_dict(self.license),
             "checkpoint_licenses": {

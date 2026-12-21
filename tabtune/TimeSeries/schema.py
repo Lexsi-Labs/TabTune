@@ -16,9 +16,11 @@ a schema feature rejects the schema.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from collections.abc import Hashable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, is_dataclass, replace
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -56,6 +58,8 @@ class TimeSeriesPanel:
         future_covariates: Per row, a mapping of covariate name to a 1-D array
             as long as the forecast horizon. Shared by the rows of one item.
             Empty unless the schema names ``known_covariates``.
+        text: Text to steer this forecast with, attached by
+            ``TimeSeriesPipeline.predict(text=...)``. ``None`` otherwise.
     """
 
     item_ids: tuple[Hashable, ...]
@@ -65,6 +69,7 @@ class TimeSeriesPanel:
     target_names: tuple[str, ...]
     past_covariates: tuple[Mapping[str, np.ndarray], ...] = ()
     future_covariates: tuple[Mapping[str, np.ndarray], ...] = ()
+    text: Any = None
 
     def __post_init__(self) -> None:
         rows = len(self.item_ids)
@@ -153,7 +158,7 @@ class TimeSeriesPanel:
         """Return a content hash of the panel, used as the forecast cache key.
 
         Covers everything that changes a forecast input: item ids, target names,
-        values, covariate values, forecast origins and frequency.
+        values, covariate values, forecast origins, frequency and any text.
         """
         hasher = hashlib.blake2b(digest_size=16)
         hasher.update(self.freq.encode("utf-8"))
@@ -172,6 +177,9 @@ class TimeSeriesPanel:
                 for name in sorted(group):
                     hasher.update(repr(name).encode("utf-8"))
                     hasher.update(_covariate_bytes(group[name]))
+        if self.text is not None:
+            hasher.update(b"text")
+            hasher.update(_text_bytes(self.text))
         return hasher.hexdigest()
 
 
@@ -572,6 +580,14 @@ def _covariate_array(column: pd.Series) -> np.ndarray:
     if pd.api.types.is_numeric_dtype(column) and not pd.api.types.is_bool_dtype(column):
         return column.to_numpy(dtype="float64")
     return column.astype(str).to_numpy()
+
+
+def _text_bytes(text: Any) -> bytes:
+    """Stable bytes for a panel's text: its fields as sorted JSON when it is a
+    dataclass (as ``ForecastTexts`` is), else its ``repr``."""
+    if is_dataclass(text) and not isinstance(text, type):
+        return json.dumps(asdict(text), sort_keys=True, default=str).encode("utf-8")
+    return repr(text).encode("utf-8")
 
 
 def _covariate_bytes(values: np.ndarray) -> bytes:

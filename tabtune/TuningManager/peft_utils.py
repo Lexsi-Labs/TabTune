@@ -174,6 +174,57 @@ MODEL_LORA_TARGETS: Dict[str, LoraTargetConfig] = {
         functional_weight_substrings=("out_proj", "projection"),
     ),
 
+    # FirePFN: projections of the Hydra2 / linear-attention / GatedDeltaNet mixers, the
+    # query/context projections, the cross-attention and the decoder's hidden layer.
+    "FirePFN": LoraTargetConfig(
+        target_substrings=(
+            "in_proj", "out_proj", "q_proj", "k_proj", "v_proj", "o_proj", "g_proj",
+            "query_proj", "context_proj", "decoder.0",
+        ),
+    ),
+
+    # Block projections are also read as tensors (rotary bmm weights, F.linear, fused kernels).
+    "LightPFN": LoraTargetConfig(
+        target_substrings=("attn.q", "attn.kv", "attn.out", "mlp.fc1", "mlp.fc2",
+                           "decoder.q", "decoder.k", "head.net"),
+        functional_weight_substrings=("attn.q", "attn.kv", "attn.out", "mlp.fc1", "mlp.fc2"),
+    ),
+
+    # Attention projections and feed-forward layers of every alternating attention block.
+    "PredictLM": LoraTargetConfig(
+        target_substrings=("q_proj", "k_proj", "v_proj", "o_proj", "ffn"),
+    ),
+
+    # qkv is sliced and applied with F.linear for cross-attention, so it needs the functional wrapper.
+    # Causilo 1.5: packed Q/K/V ("projection") is sliced into F.linear.
+    "Causilo15": LoraTargetConfig(
+        target_substrings=("projection", "output", "value", "gate"),
+        functional_weight_substrings=("projection",),
+    ),
+
+    "Inpriora": LoraTargetConfig(
+        target_substrings=(
+            "attention.qkv",
+            "attention.out",
+            "kv",
+            "context_q",
+            "query_q",
+            "context_out",
+            "query_out",
+            "feed_forward.expand",
+            "feed_forward.contract",
+        ),
+        functional_weight_substrings=("qkv",),
+    ),
+
+    # Nori: the attention projections are raw Parameters (qkv_proj_weight,
+    # out_proj_weight), not nn.Linear, so tabtune.models.nori.tabtune_support
+    # adds LoRA to them itself; this entry covers the nn.Linear layers.
+    "Nori": LoraTargetConfig(
+        target_substrings=("w_up", "w_gate", "w_down", "target_mix", "cell_to_row",
+                           "reg_y_decoder"),
+    ),
+
     "TabPFNv35Fast": LoraTargetConfig(
         target_substrings=(
             "q_projection",
@@ -418,7 +469,11 @@ def apply_tabular_lora(
     if model_name in ["TabICL", "OrionMSP", "OrionBix"]:
         exclude_patterns = ["y_encoder"]
     elif model_name == "Causilo":
-        exclude_patterns = ["head"]
+        # head rows are class slots / ECOC symbols; *target* projections embed labels.
+        exclude_patterns = ["head", "target"]
+    elif model_name == "Causilo15":
+        # As Causilo, plus the learned query gains (QueryScale) on every attention.
+        exclude_patterns = ["head", "target", "scaling"]
     elif model_name in ("TabPFNv3", "TabPFNv35", "TabPFNv35Fast"):
         exclude_patterns = ["col_y_encoder", "icl_y_encoder", "y_encoder"]
     elif model_name == "TabLDM":
@@ -432,8 +487,30 @@ def apply_tabular_lora(
     elif model_name == "TabAbax":
         # y_encoder rows are class slots the ensemble shifts; QASSMax gates scale attention.
         exclude_patterns = ["y_encoder", "ssmax_layer"]
+    elif model_name == "FirePFN":
+        # Frozen Kumo encoder; label embedding (class slots, applied to one-hot labels);
+        # SSM / DeltaNet / linear-attention gate and decay projections; Hydra2's fc_D.
+        exclude_patterns = ["table_encoder", "col_y_encoder", "dt_proj", "a_proj", "b_proj",
+                            "trap_proj", "decay_proj", "fc_d"]
+    elif model_name == "LightPFN":
+        # softmax-scaling gates, regression label projections, cell/categorical embedders.
+        exclude_patterns = ["scaling", "label", "cells.", "cat_stats"]
+    elif model_name == "PredictLM":
+        # Class-slot / target-value embeddings and the class-slot / fixed-bin output heads.
+        exclude_patterns = ["class_embed", "y_embed", "cls_head", "reg_head"]
+    elif model_name == "Inpriora":
+        # label_embedding rows are class slots / the target embedding; query_mlp and
+        # fusion_gate are gates; head rows are class slots / regression buckets.
+        exclude_patterns = ["label_embedding", "query_mlp", "fusion_gate", "head"]
+    elif model_name == "Nori":
+        # target encoders embed y; QASSMax MLPs gate the attention temperature.
+        exclude_patterns = ["y_encoder", "target_encoder", "target_aware", "qassmax"]
     elif model_name == "EXAONETabular":
         exclude_patterns = ["classification_heads"]
+    elif model_name == "TabDPT":
+        # v1.3: cls_y_encoders rows are class slots the ensemble permutes; q_gate is the
+        # per-head sigmoid output gate of every attention block.
+        exclude_patterns = ["cls_y_encoders", "q_gate"]
 
 
     return inject_custom_lora_into_linear_layers(

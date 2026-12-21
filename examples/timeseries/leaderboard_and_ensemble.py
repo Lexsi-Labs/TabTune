@@ -1,7 +1,7 @@
 """Rank models by backtest, combine them in an ensemble, and let select() pick one.
 
-Uses baselines and TabularTS-GBM so it runs offline. Add "Chronos2", "ChronosBolt" or
-"TimesFM3" to the model lists to compare foundation models; their weights download on first use.
+Uses baselines and TabularTS-GBM so it runs offline. Add "Chronos2", "Chronos3",
+"ChronosBolt" or "TimesFM3" to the model lists to compare foundation models; their weights download on first use.
 """
 
 

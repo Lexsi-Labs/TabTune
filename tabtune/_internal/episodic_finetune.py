@@ -6,10 +6,16 @@ The driver holds out a validation split, scores the pretrained weights on it
 through the model's inference path, trains on stratified episodes with warmup
 and cosine decay, re-scores after every epoch, stops early and restores the
 best weights seen (the pretrained ones when nothing beat them).
+
+Small validation splits are noisy, so an epoch only replaces the current best
+weights when its paired per-row improvement exceeds ``selection_se`` standard
+errors (the per-row losses come from :func:`log_loss` and :func:`rmse`, which
+every model's ``evaluate`` calls).
 """
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import math
 import time
@@ -27,6 +33,7 @@ __all__ = [
     "FinetuneReport",
     "ParameterSnapshot",
     "log_loss",
+    "paired_gain_is_real",
     "rmse",
     "run_episodic_finetune",
     "sample_episode",
@@ -92,6 +99,11 @@ class EpisodicConfig:
             as "better".
         keep_best: Restore the best validation weights at the end. With
             ``False`` the final weights are kept whatever validation said.
+        selection_se: Noise gate for model selection. An epoch counts as an
+            improvement only when its mean per-row validation loss beats the
+            current best by more than this many standard errors of the paired
+            per-row difference, so a lucky epoch on a small split does not
+            replace better weights. ``0`` disables the gate.
         l2sp: Coefficient of an L2 penalty towards the pretrained weights
             (L2-SP). ``0`` disables it. For LoRA this is equivalent to weight
             decay on the adapters.
@@ -117,6 +129,7 @@ class EpisodicConfig:
     patience: int = 3
     min_delta: float = 1e-3
     keep_best: bool = True
+    selection_se: float = 1.0
     l2sp: float = 0.0
     eval_every: int = 1
 
@@ -159,6 +172,8 @@ class EpisodicConfig:
             raise ValueError("max_support_size must be >= 2")
         if not 0.0 <= float(self.warmup_fraction) < 1.0:
             raise ValueError("warmup_fraction must be in [0, 1)")
+        if float(self.selection_se) < 0:
+            raise ValueError("selection_se must be >= 0")
 
     def resolved_learning_rate(self, lora: bool) -> float:
         if self.learning_rate is not None:
@@ -213,9 +228,12 @@ class FinetuneReport:
                 f"{self.baseline:.4f} -> {self.best:.4f}{change_text}"
             )
         elif self.kept == "pretrained":
+            noisy = sum(1 for entry in self.history if entry.get("within_noise"))
             outcome = (
                 f"no epoch beat the pretrained weights on validation "
-                f"({self.metric_name} {self.baseline:.4f}); the pretrained weights were kept"
+                f"({self.metric_name} {self.baseline:.4f}"
+                + (f"; {noisy} epoch(s) gained less than the noise of the split" if noisy else "")
+                + "); the pretrained weights were kept"
             )
         else:
             outcome = (
@@ -237,19 +255,68 @@ class FinetuneReport:
 # ------------------------------------------------------------------ helpers
 
 
+# Per-row losses recorded by log_loss/rmse while the driver scores a split.
+_ROW_LOSSES: contextvars.ContextVar[list[np.ndarray] | None] = contextvars.ContextVar(
+    "tabtune_episodic_row_losses", default=None
+)
+
+
+def _record(rows: np.ndarray) -> None:
+    sink = _ROW_LOSSES.get()
+    if sink is not None:
+        sink.append(rows)
+
+
 def log_loss(codes: np.ndarray, proba: np.ndarray, eps: float = 1e-12) -> float:
     """Mean negative log-likelihood of integer class codes under ``proba``."""
     proba = np.asarray(proba, dtype=np.float64)
     proba = np.clip(proba, eps, 1.0)
     proba = proba / proba.sum(axis=1, keepdims=True)
     codes = np.asarray(codes, dtype=np.int64).ravel()
-    return float(-np.log(proba[np.arange(len(codes)), codes]).mean())
+    rows = -np.log(proba[np.arange(len(codes)), codes])
+    _record(rows)
+    return float(rows.mean())
 
 
 def rmse(target: np.ndarray, prediction: np.ndarray) -> float:
     target = np.asarray(target, dtype=np.float64).ravel()
     prediction = np.asarray(prediction, dtype=np.float64).ravel()
-    return float(np.sqrt(np.mean((target - prediction) ** 2)))
+    rows = (target - prediction) ** 2
+    _record(rows)
+    return float(np.sqrt(np.mean(rows)))
+
+
+def _score(
+    evaluate: Callable[[np.ndarray, np.ndarray], float],
+    context_idx: np.ndarray,
+    holdout_idx: np.ndarray,
+) -> tuple[float, np.ndarray | None]:
+    """``evaluate`` plus the per-row losses behind it, when it used log_loss/rmse once."""
+    sink: list[np.ndarray] = []
+    token = _ROW_LOSSES.set(sink)
+    try:
+        metric = float(evaluate(context_idx, holdout_idx))
+    finally:
+        _ROW_LOSSES.reset(token)
+    rows = sink[0] if len(sink) == 1 and len(sink[0]) == len(holdout_idx) else None
+    return metric, rows
+
+
+def paired_gain_is_real(
+    candidate: np.ndarray | None, incumbent: np.ndarray | None, n_se: float
+) -> bool:
+    """Whether ``candidate`` beats ``incumbent`` row-for-row by more than ``n_se`` standard errors.
+
+    Without per-row losses (a custom ``evaluate``) the gate passes and the
+    usual ``min_delta`` rule decides alone.
+    """
+    if n_se <= 0 or candidate is None or incumbent is None or len(candidate) != len(incumbent):
+        return True
+    diff = np.asarray(candidate, dtype=np.float64) - np.asarray(incumbent, dtype=np.float64)
+    if len(diff) < 2:
+        return True
+    se = float(diff.std(ddof=1)) / math.sqrt(len(diff))
+    return float(diff.mean()) < -n_se * se
 
 
 def split_validation(
@@ -387,6 +454,8 @@ def run_episodic_finetune(
     device: torch.device,
     lora: bool,
     snapshot_tensors: Sequence[torch.Tensor] | None = None,
+    param_groups: Sequence[dict[str, Any]] | None = None,
+    clip_gradients: Callable[[], Any] | None = None,
 ) -> FinetuneReport:
     """Run the validated episodic loop and leave ``module`` on its best weights.
 
@@ -407,6 +476,11 @@ def run_episodic_finetune(
         lora: Whether ``trainable`` are LoRA adapters (picks the default learning rate).
         snapshot_tensors: Buffers mutated in train mode (MoE routing biases) that are
             captured and restored together with the parameters.
+        param_groups: Optional AdamW parameter groups covering ``trainable`` (a model's own
+            optimiser grouping); a group's ``lr_scale`` multiplies the learning rate and its
+            ``weight_decay`` overrides ``config.weight_decay``.
+        clip_gradients: Optional callable run instead of the global
+            ``clip_grad_norm_(trainable, config.grad_clip)`` before each optimiser step.
     """
     started = time.time()
     config.validate()
@@ -451,11 +525,12 @@ def run_episodic_finetune(
     if config.keep_best and val_idx is not None:
         snapshot = ParameterSnapshot(list(trainable) + list(snapshot_tensors or ()))
     best: float | None = None
+    best_rows: np.ndarray | None = None
     if val_idx is not None:
         module.eval()
         try:
             with torch.no_grad():
-                best = float(evaluate(train_idx, val_idx))
+                best, best_rows = _score(evaluate, train_idx, val_idx)
         except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "[%s] validation through the inference path failed (%s); "
@@ -477,7 +552,16 @@ def run_episodic_finetune(
                     name, metric_name, best, len(val_idx))
 
     learning_rate = config.resolved_learning_rate(lora)
-    optimiser = torch.optim.AdamW(trainable, lr=learning_rate, weight_decay=float(config.weight_decay))
+    if param_groups is None:
+        optimiser = torch.optim.AdamW(trainable, lr=learning_rate, weight_decay=float(config.weight_decay))
+    else:
+        groups = []
+        for group in param_groups:
+            group = dict(group)
+            group["lr"] = learning_rate * float(group.pop("lr_scale", 1.0))
+            group.setdefault("weight_decay", float(config.weight_decay))
+            groups.append(group)
+        optimiser = torch.optim.AdamW(groups, lr=learning_rate, weight_decay=float(config.weight_decay))
     total_steps = int(config.epochs) * int(config.steps_per_epoch)
     warmup_steps = int(round(float(config.warmup_fraction) * total_steps))
     scheduler = torch.optim.lr_scheduler.LambdaLR(
@@ -532,7 +616,9 @@ def run_episodic_finetune(
                     step_losses.append(float(loss.detach()) * int(config.episodes_per_step))
                 if not step_losses:
                     continue
-                if config.grad_clip:
+                if clip_gradients is not None:
+                    clip_gradients()
+                elif config.grad_clip:
                     nn.utils.clip_grad_norm_(trainable, float(config.grad_clip))
                 optimiser.step()
                 scheduler.step()
@@ -553,9 +639,13 @@ def run_episodic_finetune(
             validate_now = val_idx is not None and epoch % max(1, int(config.eval_every)) == 0
             if validate_now:
                 module.eval()
+                rows = None
                 try:
                     with torch.no_grad():
-                        metric = float("inf") if diverged else float(evaluate(train_idx, val_idx))
+                        if diverged:
+                            metric = float("inf")
+                        else:
+                            metric, rows = _score(evaluate, train_idx, val_idx)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning(
                         "[%s] epoch %d: validation through the inference path failed (%s); "
@@ -568,9 +658,15 @@ def run_episodic_finetune(
                 improved = math.isfinite(metric) and (
                     best is None or metric < best - float(config.min_delta) * abs(best)
                 )
+                if improved and best is not None and not paired_gain_is_real(
+                    rows, best_rows, float(config.selection_se)
+                ):
+                    improved = False
+                    entry["within_noise"] = True
                 entry["improved"] = bool(improved)
                 if improved:
                     best, report.best, report.best_epoch, bad_epochs = metric, metric, epoch, 0
+                    best_rows = rows
                     if snapshot is not None:
                         snapshot.capture()
                 else:

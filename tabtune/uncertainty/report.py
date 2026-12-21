@@ -94,6 +94,7 @@ def uncertainty_report(
     alpha: float = 0.1,
     n_bins: int = 15,
     method: str = "lac",
+    extended: bool = False,
 ) -> dict[str, float]:
     """Summarise a fitted pipeline's uncertainty behaviour in one dict.
 
@@ -126,6 +127,13 @@ def uncertainty_report(
         alpha: Target miscoverage for the conformal block.
         n_bins: Confidence buckets for ECE/MCE.
         method: Conformal score for classification, ``'lac'`` or ``'aps'``.
+        extended: Add the report-v2 block (opt-in, see
+            :mod:`tabtune.uncertainty.metrics`). Classification: ``log_loss``,
+            ``refinement_loss`` / ``calibration_loss`` (cross-fitted temperature),
+            ``smooth_ece``, ``classwise_ece``, ``aurc`` / ``augrc`` (max-probability
+            confidence) and, for binary tasks, ``spiegelhalter_z``. Regression with
+            ``predict_quantiles``: ``pit_ks`` and ``quantile_score`` on 99 levels, and
+            ``interval_score`` of the conformal intervals.
 
     Returns:
         Metric mapping as described above.
@@ -150,11 +158,14 @@ def uncertainty_report(
         conformal = ConformalRegressor(pipeline, method="absolute", alpha=alpha)
         conformal.calibrate(X_cal, y_cal)
         measured = conformal.coverage(X_test, y_test)
-        return {
+        result = {
             "coverage": measured["coverage"],
             "avg_width": measured["avg_width"],
             "alpha": float(alpha),
         }
+        if extended:
+            result.update(_extended_regression(pipeline, conformal, X_test, y_test, alpha))
+        return result
 
     from ..evaluation.metrics import calibration_metrics
 
@@ -194,6 +205,8 @@ def uncertainty_report(
         "mce": calibration["mce"],
         "brier": calibration["brier_score"],
     }
+    if extended:
+        out.update(_extended_classification(proba, y_test, labels, n_bins))
     if X_cal is None:
         return out
 
@@ -209,4 +222,43 @@ def uncertainty_report(
             "alpha": float(alpha),
         }
     )
+    return out
+
+
+def _extended_classification(proba: np.ndarray, y_test: Any, labels: Any,
+                             n_bins: int) -> dict[str, float]:
+    from . import metrics as M
+
+    names = ("log_loss", "refinement_loss", "calibration_loss", "smooth_ece",
+             "classwise_ece", "aurc", "augrc")
+    if labels is None:
+        uniq = np.unique(np.asarray(getattr(y_test, "values", y_test)))
+        labels = uniq if len(uniq) == proba.shape[1] else None
+    if labels is None:
+        return {k: float("nan") for k in names}
+    y_idx = _label_indices(y_test, np.asarray(labels))
+    correct = (proba.argmax(axis=1) == y_idx).astype(float)
+    conf = proba.max(axis=1)
+    out = dict(M.calibration_refinement(proba, y_idx))
+    out.update(smooth_ece=M.smooth_ece(conf, correct),
+               classwise_ece=M.classwise_ece(proba, y_idx, n_bins=n_bins),
+               aurc=M.aurc(conf, correct), augrc=M.augrc(conf, correct))
+    if proba.shape[1] == 2:
+        out["spiegelhalter_z"] = M.spiegelhalter_z(proba[:, 1], y_idx)
+    return out
+
+
+def _extended_regression(pipeline: Any, conformal: Any, X_test: Any, y_test: Any,
+                         alpha: float) -> dict[str, float]:
+    from . import metrics as M
+
+    truth = np.asarray(getattr(y_test, "values", y_test), dtype=float).ravel()
+    lo, hi = conformal.predict_interval(X_test)
+    out = {"interval_score": M.interval_score(lo, hi, truth, alpha)}
+    if hasattr(pipeline, "predict_quantiles"):
+        levels = np.round(np.arange(1, 100) * 0.01, 2)  # 0.01, ..., 0.99
+        pred = pipeline.predict_quantiles(X_test, quantiles=[float(q) for q in levels])
+        Q = np.column_stack([np.asarray(pred[float(q)], dtype=float).ravel() for q in levels])
+        out["pit_ks"] = M.pit_ks(M.pit_values(Q, levels, truth))
+        out["quantile_score"] = M.quantile_score(Q, levels, truth)
     return out

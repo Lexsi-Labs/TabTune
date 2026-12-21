@@ -39,13 +39,26 @@ Example:
 from __future__ import annotations
 
 from .conformal import ConformalClassifier, ConformalRegressor
+from .cv_plus import CVPlusRegressor, JackknifePlusRegressor
+from .mondrian import MondrianConformalClassifier
+from .online import OnlineConformal
+from .raps import RAPSClassifier
 from .recalibration import Recalibrator
 from .report import size_stratified_coverage, uncertainty_report
+from .selective import SelectiveClassifier
+from .weighted import WeightedConformalRegressor
 
 __all__ = [
     "ConformalClassifier",
     "ConformalRegressor",
+    "CVPlusRegressor",
+    "JackknifePlusRegressor",
+    "MondrianConformalClassifier",
+    "OnlineConformal",
+    "RAPSClassifier",
+    "SelectiveClassifier",
     "Recalibrator",
+    "WeightedConformalRegressor",
     "size_stratified_coverage",
     "uncertainty_report",
 ]

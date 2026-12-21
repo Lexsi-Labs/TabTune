@@ -150,7 +150,7 @@ def test_fine_tuning_round_trips_through_save_and_load(checkpoint, tmp_path, str
         horizon=12,
         envelope_mode="ignore",
         tuning_strategy=strategy,
-        tuning_params={"epochs": 1, "steps_per_epoch": 3, "batch_size": 8, "learning_rate": 1e-2, "seed": 0},
+        tuning_params={"epochs": 1, "steps_per_epoch": 3, "batch_size": 8, "learning_rate": 1e-2, "seed": 0, "keep_best": False},
     ).fit(frame, SCHEMA)
     report = pipe.training_report_
     assert report["steps_run"] == 3 and np.isfinite(report["final_train_loss"])
