@@ -173,8 +173,21 @@ class TestRegistry:
 
 class TestVendoredTree:
     def test_upstream_and_optional_packages_are_not_imported(self) -> None:
-        for name in ("synthefy", "synthefy_nori", "kditransform", "pyvinecopulib", "sentence_transformers"):
-            assert name not in sys.modules, name
+        # In a fresh interpreter: other tests in the same session legitimately import some of
+        # these (ContextTab loads sentence_transformers), so sys.modules here proves nothing.
+        import subprocess
+
+        script = (
+            "import sys, tabtune; before = set(sys.modules);"
+            "import tabtune.models.nori, tabtune.Dataprocess.nori_preprocessor;"
+            "new = set(sys.modules) - before;"
+            "bad = [m for m in ('synthefy', 'synthefy_nori', 'kditransform', 'pyvinecopulib',"
+            " 'sentence_transformers') if m in new];"
+            "print(bad)"
+        )
+        result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=300)
+        assert result.returncode == 0, result.stderr[-2000:]
+        assert result.stdout.strip().endswith("[]"), result.stdout
 
     def test_licence_files_ship_with_the_tree(self) -> None:
         from pathlib import Path
