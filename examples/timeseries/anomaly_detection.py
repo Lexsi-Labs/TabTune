@@ -1,6 +1,6 @@
 """Flag point anomalies from forecast residuals, and compare with a rolling median detector.
 
-Runs offline with SeasonalNaive. Replace it with "Chronos2" or "ChronosBolt" to score against
+Runs offline with SeasonalNaive. Replace it with "Chronos2", "Chronos3" or "ChronosBolt" to score against
 a foundation model's forecasts.
 """
 

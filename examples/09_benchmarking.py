@@ -1,8 +1,8 @@
 """
-Example 9: Running Comprehensive Benchmarks
+Example 9: Running Benchmarks
 ===========================================
 
-This example demonstrates TabTune's BenchmarkPipeline for running comprehensive
+This example demonstrates TabTune's BenchmarkPipeline for running
 benchmarks across multiple datasets and model configurations.
 
 Key Learning Points:
@@ -40,9 +40,9 @@ logger = logging.getLogger('tabtune')
 # ============================================================================
 
 logger.info("="*80)
-logger.info("EXAMPLE 9: Running Comprehensive Benchmarks")
+logger.info("EXAMPLE 9: Running Benchmarks")
 logger.info("="*80)
-logger.info("\n📊 This example demonstrates TabTune's benchmarking infrastructure")
+logger.info("\nThis example demonstrates TabTune's benchmarking infrastructure")
 logger.info("   for systematic evaluation across multiple datasets\n")
 
 # ============================================================================
@@ -52,7 +52,7 @@ logger.info("   for systematic evaluation across multiple datasets\n")
 logger.info("\n" + "="*80)
 logger.info("DEMONSTRATION 1: Benchmarking on Single Dataset")
 logger.info("="*80)
-logger.info("\n📝 Benchmarking allows you to:")
+logger.info("\nBenchmarking allows you to:")
 logger.info("   - Run systematic evaluations")
 logger.info("   - Compare models across datasets")
 logger.info("   - Track results automatically\n")
@@ -67,7 +67,7 @@ MODELS_TO_BENCHMARK = {
     },
 }
 
-logger.info("🔧 Model Configurations to Benchmark:")
+logger.info("Model Configurations to Benchmark:")
 for model_key, config in MODELS_TO_BENCHMARK.items():
     logger.info(f"   - {model_key}: {config.get('tuning_strategy', 'N/A')} strategy")
 
@@ -78,13 +78,13 @@ for model_key, config in MODELS_TO_BENCHMARK.items():
 logger.info("\n" + "="*80)
 logger.info("DEMONSTRATION 2: Using BenchmarkPipeline")
 logger.info("="*80)
-logger.info("\n📝 BenchmarkPipeline provides:")
+logger.info("\nBenchmarkPipeline provides:")
 logger.info("   - Automated dataset loading")
 logger.info("   - Model training and evaluation")
 logger.info("   - Results collection and reporting")
 logger.info("   - Progress tracking\n")
 
-logger.info("💡 Note: Full benchmarking requires dataset setup")
+logger.info("Note: Full benchmarking requires dataset setup")
 logger.info("   This example shows the configuration structure")
 logger.info("   For actual benchmarking, ensure datasets are available\n")
 
@@ -95,7 +95,7 @@ DATA_CONFIG = {
     'openml-cc18': {},  # Use default OpenML-CC18 configuration
 }
 
-logger.info("📋 Benchmark Configuration:")
+logger.info("Benchmark Configuration:")
 logger.info("   Models: Multiple configurations defined")
 logger.info("   Datasets: Can use talent or openml-cc18 suites")
 logger.info("   Results: Automatically collected and ranked")
@@ -107,7 +107,7 @@ logger.info("   Results: Automatically collected and ranked")
 logger.info("\n" + "="*80)
 logger.info("DEMONSTRATION 3: Running Benchmark (Conceptual Example)")
 logger.info("="*80)
-logger.info("\n📝 To run a full benchmark:")
+logger.info("\nTo run a full benchmark:")
 
 logger.info("\n   1️⃣  Initialize BenchmarkPipeline:")
 logger.info("      benchmark = BenchmarkPipeline(")
@@ -131,7 +131,7 @@ logger.info("      - Saved for analysis")
 logger.info("\n" + "="*80)
 logger.info("RUNNING ACTUAL BENCHMARK: Small Demo")
 logger.info("="*80)
-logger.info("\n💡 Running a small benchmark with 1-2 datasets for demonstration...")
+logger.info("\nRunning a small benchmark with 1-2 datasets for demonstration...")
 
 try:
     # Initialize benchmark with openml-cc18 - run on multiple datasets for proper benchmark
@@ -166,12 +166,12 @@ try:
     # Run on multiple datasets for a proper benchmark
     benchmark.run(dataset_list=demo_datasets, test_size=0.25)
     
-    logger.info("\n✅ Benchmark execution completed!")
+    logger.info("\nBenchmark execution completed!")
     logger.info("   Results saved to: benchmark_results_openml-cc18_OrionMSP-Inference.csv")
     logger.info("   Check the CSV file for detailed results across all datasets")
     
 except Exception as e:
-    logger.warning(f"⚠️  Could not run actual benchmark: {e}")
+    logger.warning(f"Could not run actual benchmark: {e}")
     logger.info("   This is expected if:")
     logger.info("   - Datasets are not available/downloaded")
     logger.info("   - OpenML API is not accessible")
@@ -186,19 +186,19 @@ logger.info("\n" + "="*80)
 logger.info("DEMONSTRATION 4: Available Benchmark Suites")
 logger.info("="*80)
 
-logger.info("\n📊 TabTune supports multiple benchmark suites:\n")
+logger.info("\nTabTune supports multiple benchmark suites:\n")
 
 logger.info("   1. Talent Benchmark Suite:")
 logger.info("      - Multiple tabular datasets")
 logger.info("      - Various domains and sizes")
-logger.info("      - Good for comprehensive evaluation")
+logger.info("      - Good for a full evaluation")
 
 logger.info("\n   2. OpenML-CC18:")
 logger.info("      - 72 classification datasets")
 logger.info("      - Standard ML benchmark suite")
 logger.info("      - Widely used in research")
 
-logger.info("\n💡 Choose benchmark suite based on:")
+logger.info("\nChoose benchmark suite based on:")
 logger.info("   - Your evaluation needs")
 logger.info("   - Dataset availability")
 logger.info("   - Computational resources")
@@ -212,7 +212,7 @@ logger.info("\n" + "="*80)
 logger.info("EXAMPLE: Minimal Benchmark Execution Pattern")
 logger.info("="*80)
 
-logger.info("\n📝 Complete code pattern for running benchmarks:\n")
+logger.info("\nComplete code pattern for running benchmarks:\n")
 
 example_code = """
 # 1. Define models to benchmark
@@ -254,21 +254,21 @@ logger.info(example_code)
 logger.info("\n" + "="*80)
 logger.info("SUMMARY: Benchmarking Benefits")
 logger.info("="*80)
-logger.info("\n✨ Key Takeaways:")
+logger.info("\nKey Takeaways:")
 logger.info("   1. Systematic Evaluation: Consistent evaluation across datasets")
 logger.info("   2. Model Comparison: Fair comparison with same methodology")
 logger.info("   3. Reproducibility: Standardized benchmark protocols")
 logger.info("   4. Scalability: Evaluate multiple models/datasets efficiently")
 logger.info("   5. Results Tracking: Automatic collection and reporting")
 
-logger.info("\n💡 Use Cases:")
+logger.info("\nUse Cases:")
 logger.info("   - Research: Compare new methods against baselines")
 logger.info("   - Model Selection: Find best model for your domain")
 logger.info("   - Hyperparameter Tuning: Systematic parameter search")
 logger.info("   - Publication: Standardized evaluation for papers")
 logger.info("   - Production: Validate model across diverse scenarios")
 
-logger.info("\n📋 Best Practices:")
+logger.info("\nBest Practices:")
 logger.info("   - Use standard benchmark suites for reproducibility")
 logger.info("   - Document configuration clearly")
 logger.info("   - Track results systematically")
@@ -276,9 +276,9 @@ logger.info("   - Report all relevant metrics")
 logger.info("   - Consider computational constraints")
 
 logger.info("\n" + "="*80)
-logger.info("✅ Example 9 Complete: Benchmarking Demonstration")
+logger.info("Example 9 Complete: Benchmarking Demonstration")
 logger.info("="*80)
-logger.info("\n💡 Note: This example shows the structure and usage pattern.")
+logger.info("\nNote: This example shows the structure and usage pattern.")
 logger.info("   For actual benchmarking execution, ensure:")
 logger.info("   - Datasets are prepared/downloaded")
 logger.info("   - Sufficient computational resources")

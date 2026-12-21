@@ -432,7 +432,7 @@ def test_uncertainty_report_with_a_calibration_split_adds_conformal_block():
     assert report["coverage"] >= 1.0 - ALPHA - 0.04
     assert report["avg_set_size"] >= 1.0
     # SSCS is worst-group coverage, so it can never exceed the best stratum;
-    # being well below `coverage` is the expected honest signal.
+    # being well below `coverage` is expected.
     assert 0.0 <= report["sscs"] <= 1.0
 
 

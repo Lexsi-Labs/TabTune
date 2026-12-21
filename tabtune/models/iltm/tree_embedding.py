@@ -545,7 +545,7 @@ class TreeEmbedding:
                 train_pool = Pool(X_prep, label=y, cat_features=self.cat_features)
                 eval_pool = None
 
-            # NEW: OOM-safe training loop with backoff and CPU fallback
+            # OOM-safe training loop with backoff and CPU fallback
             max_attempts = 4
             iters = int(catboost_params.get('iterations', 100))
             max_depth_local = catboost_params.get('max_depth', None)

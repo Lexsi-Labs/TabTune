@@ -1,6 +1,6 @@
 """Fill gaps in hourly series from forecasts, and compare with linear interpolation.
 
-Runs offline with SeasonalNaive. Replace it with "Chronos2" or "ChronosBolt" to fill gaps
+Runs offline with SeasonalNaive. Replace it with "Chronos2", "Chronos3" or "ChronosBolt" to fill gaps
 from a foundation model's forecasts.
 """
 
@@ -24,7 +24,7 @@ for rows in gappy.groupby("item_id").indices.values():
     for start in rng.choice(rows[48:-24], size=2, replace=False):
         gappy.loc[start : start + 11, "target"] = np.nan
 missing = gappy["target"].isna().to_numpy()
-logger.info(f"\n📊 {missing.sum()} of {len(gappy)} values removed")
+logger.info(f"\n{missing.sum()} of {len(gappy)} values removed")
 
 schema = TimeSeriesSchema(target="target", item_id="item_id")
 logger.info("\n1️⃣  Filling the gaps with each imputation method...")

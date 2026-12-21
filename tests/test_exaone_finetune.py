@@ -21,7 +21,7 @@ What is pinned here:
   encoder ranks labels by comparison-and-count, which has zero gradient;
 * the regression loop's median-quantile readout;
 * ``TuningManager.tune`` dispatch for both tasks and both strategies;
-* the honest state of PEFT: it currently injects **zero** adapters (see
+* the current state of PEFT: it injects **zero** adapters (see
   ``TestPeftInjectsNothing``).
 
 Run:  pytest tests/test_exaone_finetune.py -v
@@ -547,7 +547,7 @@ class TestPeftInjectsNothing:
     "no target matched -> adapt every linear layer" fallback would silently turn
     EXAONE PEFT into "LoRA on the output head and nothing else".
 
-    These tests pin the honest current behaviour: the run completes, zero
+    These tests pin the current behaviour: the run completes, zero
     adapters are injected, and a warning says so. If someone teaches the injector
     to wrap raw parameters, these tests are the ones to update.
     """

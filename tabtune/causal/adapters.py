@@ -28,6 +28,11 @@ Design notes
 * For classification, ``predict_proba`` is delegated to the underlying
   pipeline. We also expose ``classes_`` after fit, as sklearn-consumer code
   relies on it.
+
+Since 0.2.5, for new code prefer :class:`tabtune.sklearn.TabTuneClassifier` /
+:class:`tabtune.sklearn.TabTuneRegressor`, which are fully sklearn-compliant
+and accept any registry model, plugin or adapter. This adapter keeps its
+signature for backwards compatibility.
 """
 
 from __future__ import annotations
@@ -172,8 +177,17 @@ class _TabTuneSklearnAdapter(BaseEstimator):
         y_ser = self._as_series(y)
         self._pipe = self._build_pipeline()
         self._pipe.fit(X_df, y_ser)
+        self.n_features_in_ = X_df.shape[1]
         if self.task_type == "classification":
-            self.classes_ = np.array(sorted(pd.unique(y_ser)))
+            # Follow the pipeline's own predict_proba column order (the
+            # same contract as tabtune.sklearn.TabTuneClassifier) instead of
+            # assuming sorted labels.
+            labels = None
+            getter = getattr(self._pipe, "_get_model_class_labels", None)
+            if callable(getter):
+                labels = getter()
+            self.classes_ = (np.asarray(labels) if labels is not None
+                             else np.array(sorted(pd.unique(y_ser))))
         self._is_fitted = True
         return self
 

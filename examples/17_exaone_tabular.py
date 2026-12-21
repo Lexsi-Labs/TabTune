@@ -167,7 +167,7 @@ def run_classification():
     results["SFT"] = pipe.evaluate(X_test, y_test)
 
     # --- Strategy 4: PEFT / LoRA ---
-    # Honest caveat: EXAONE's projections are raw nn.Parameters applied through
+    # Caveat: EXAONE's projections are raw nn.Parameters applied through
     # F.linear, not nn.Linear submodules, so the injector currently wraps zero
     # adapters and logs a warning saying so. The run is a full fine-tune.
     pipe = TabularPipeline(

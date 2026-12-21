@@ -50,7 +50,7 @@ def test_chronos_is_registered():
 
 
 def test_tabular_registry_is_untouched():
-    assert len(MODEL_REGISTRY) == 24
+    assert len(MODEL_REGISTRY) == 30
     assert "Chronos" not in MODEL_REGISTRY
 
 
@@ -71,7 +71,10 @@ def test_tabular_names_are_not_time_series_models():
 
 def test_list_filters_by_strategy():
     names = [s.name for s in list_time_series_models(task="forecasting")]
-    assert {"Chronos", "Chronos2", "ChronosBolt", "TimesFM3", "TiRex", "TiRex2", "Toto1", "Toto2"} <= set(names)
+    assert {
+        "ChakraTS", "Chronos", "Chronos2", "Chronos3", "ChronosBolt",
+        "TimesFM3", "TiRex", "TiRex2", "Toto1", "Toto2",
+    } <= set(names)
     assert names == sorted(names)
     # The baselines and the tabular forecasters have no encoder.
     neural = {
@@ -215,6 +218,9 @@ def test_capability_flags_are_reported_and_default_to_off():
     assert chronos2["supports_covariates"] is True
     assert chronos2["supports_categorical_covariates"] is True
 
+    assert chronos2["supports_text"] is False
+    assert get_time_series_model_spec("Chronos3").to_dict()["supports_text"] is True
+
     bolt = get_time_series_model_spec("ChronosBolt").to_dict()
     assert bolt["supports_multivariate"] is False
     assert bolt["supports_covariates"] is False
@@ -229,12 +235,12 @@ def test_capability_flags_are_reported_and_default_to_off():
 def test_two_families_coexist_with_distinct_adapters_and_licenses():
     """The registry holds more than one family; nothing about it is Chronos-specific."""
     specs = {spec.name: spec for spec in list_time_series_models()}
-    assert {"chronos", "timesfm", "toto", "xlstm", "time-moe", "timestral", "t0", "tabular-icl", "baseline"} == {
+    assert {"chronos", "timesfm", "toto", "xlstm", "time-moe", "timestral", "t0", "chakrats", "tabular-icl", "baseline"} == {
         spec.family for spec in specs.values()
     }
 
     foundation = [
-        s for s in specs.values() if s.family in ("chronos", "timesfm", "toto", "xlstm", "time-moe")
+        s for s in specs.values() if s.family in ("chronos", "timesfm", "toto", "xlstm", "time-moe", "chakrats")
     ]
     adapters = [spec.to_dict()["adapter"] for spec in foundation]
     assert len(set(adapters)) == len(adapters)
@@ -305,7 +311,7 @@ def test_every_fixed_grid_model_reports_the_levels_it_serves():
     """Every fixed-grid model overrides quantile_range()."""
     from tabtune.models.TimeSeries.base import TSFMAdapter
 
-    expected = {"ChronosBolt", "Chronos2", "TimesFM3", "Toto2", "TiRex", "TiRex2"}
+    expected = {"ChronosBolt", "Chronos2", "Chronos3", "TimesFM3", "Toto2", "TiRex", "TiRex2", "ChakraTS"}
     for name in expected:
         adapter_cls = _adapter_class(get_time_series_model_spec(name))
         assert "quantile_range" in vars(adapter_cls), (
@@ -327,8 +333,8 @@ def _adapter_class(spec):
 @pytest.mark.parametrize(
     "model",
     [
-        "Chronos", "ChronosBolt", "Chronos2", "TimesFM3", "Toto1", "Toto2",
-        "TiRex", "TiRex2", "TimeMoE", "SeasonalNaive", "WindowAverage",
+        "Chronos", "ChronosBolt", "Chronos2", "Chronos3", "TimesFM3", "Toto1", "Toto2",
+        "TiRex", "TiRex2", "TimeMoE", "ChakraTS", "SeasonalNaive", "WindowAverage",
     ],
 )
 def test_every_adapter_validates_batch_size_the_same_way(model):
@@ -344,7 +350,9 @@ def test_every_adapter_validates_batch_size_the_same_way(model):
             )
 
 
-@pytest.mark.parametrize("model", ["Chronos", "ChronosBolt", "Chronos2", "TiRex", "TimeMoE"])
+@pytest.mark.parametrize(
+    "model", ["Chronos", "ChronosBolt", "Chronos2", "Chronos3", "TiRex", "TimeMoE", "ChakraTS"]
+)
 def test_hub_options_are_accepted_by_every_downloading_model(model):
     """revision and local_files_only are accepted by every downloading model."""
     pytest.importorskip("torch")

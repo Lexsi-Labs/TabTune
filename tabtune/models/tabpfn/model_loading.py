@@ -344,8 +344,6 @@ def _user_cache_dir(platform: str, appname: str = "tabpfn") -> Path:
 
     # https://docs.python.org/3/library/sys.html#sys.platform
     if platform == "win32":
-        # Honestly, I don't want to do what `platformdirs` does:
-        # https://github.com/tox-dev/platformdirs/blob/b769439b2a3b70769a93905944a71b3e63ef4823/src/platformdirs/windows.py#L252-L265
         APPDATA_PATH = os.environ.get("APPDATA", "")
         if APPDATA_PATH.strip() != "":
             return Path(APPDATA_PATH) / appname
@@ -364,13 +362,8 @@ def _user_cache_dir(platform: str, appname: str = "tabpfn") -> Path:
     if platform == "darwin":
         return Path.home() / "Library" / "Caches" / appname
 
-    # TODO: Not entirely sure here, Python doesn't explicitly list
-    # all of these and defaults to the underlying operating system
-    # if not sure.
     linux_likes = ("freebsd", "linux", "netbsd", "openbsd")
     if any(platform.startswith(linux) for linux in linux_likes):
-        # The reason to use "" as default is that the env var could exist but be empty.
-        # We catch all this with the `.strip() != ""` below
         XDG_CACHE_HOME = os.environ.get("XDG_CACHE_HOME", "")
         if XDG_CACHE_HOME.strip() != "":
             return Path(XDG_CACHE_HOME) / appname
@@ -586,7 +579,7 @@ def get_loss_criterion(
     simplicity. The BarDistribution serves the dual purpose of loss function
     and output distribution, thus is required even during inference.
     """
-    # NOTE: We don't seem to have any of these
+
     if config.max_num_classes == 2:
         return nn.BCEWithLogitsLoss(reduction="none")
 
@@ -596,17 +589,13 @@ def get_loss_criterion(
     assert config.max_num_classes == 0
     num_buckets = config.num_buckets
 
-    # NOTE: This just seems to get overriddden in the module loading from `state_dict`
-    # dummy values, extra bad s.t. one realizes if they are used for training
+
     borders = torch.arange(num_buckets + 1).float() * 10_000
     borders = borders * 3  # Used to be `config.get("bucket_scaling", 3)`
 
     return FullSupportBarDistribution(borders, ignore_nan_targets=True)
 
 
-# The upstream ``tabpfn`` defaults for the config keys this tree sets to their v2.5
-# values. TabPFN v2 checkpoints predate thinking rows and leave some of these keys
-# out, so they were built with the upstream values.
 _PRE_THINKING_ROWS_DEFAULTS = {
     "num_thinking_rows": 0,
     "nlayers": 12,
@@ -635,11 +624,7 @@ def load_model(
     Args:
         path: Path to the checkpoint
     """
-    # Catch the `FutureWarning` that torch raises. This should be dealt with!
-    # The warning is raised due to `torch.load`, which advises against ckpt
-    # files that contain non-tensor data.
-    # This `weightes_only=None` is the default value. In the future this will default to
-    # `True`, dissallowing loading of arbitrary objects.
+
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", category=FutureWarning)
         checkpoint = torch.load(path, map_location="cpu", weights_only=None)
@@ -716,7 +701,7 @@ def save_tabpfn_model(
     # Get model state dict
     model_state = model.model_.state_dict()
 
-    # Get bardist state dict and prefix with 'criterion.'
+    
     if (
         hasattr(model, "znorm_space_bardist_")
         and model.znorm_space_bardist_ is not None
@@ -828,7 +813,6 @@ def load_fitted_tabpfn_model(
             raise TypeError(f"Unknown estimator class '{saved_cls_name}'")
 
         est = cls(**params)
-        # This is critical: it loads the base model weights into `est.model_`
         est._initialize_model_variables()
 
         # 2. Restore all other fitted attributes

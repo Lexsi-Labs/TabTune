@@ -47,6 +47,11 @@ class Recalibrator:
       can fix shape as well as scale - at the cost of needing more calibration
       data to avoid overfitting the step function.
 
+    Experimental calibrators (new in this release): ``'vector'`` (per-class
+    scale and bias on log-probabilities), ``'beta'`` and ``'quadratic'``
+    (binary only), each fitted with a weak prior centred on the identity map.
+    None beat temperature scaling in testing; they log an experimental notice.
+
     The wrapper is duck-type compatible with the pipeline it wraps, so it
     composes: ``ConformalClassifier(Recalibrator(pipe).fit(X_cal, y_cal))``
     conformalizes the *recalibrated* probabilities. Use disjoint splits for the
@@ -56,7 +61,8 @@ class Recalibrator:
         pipeline: Fitted object with ``predict_proba`` - a
             :class:`~tabtune.TabularPipeline.pipeline.TabularPipeline` or any
             scikit-learn classifier.
-        method: ``'temperature'`` or ``'isotonic'``.
+        method: ``'temperature'`` or ``'isotonic'``; experimental:
+            ``'vector'``, ``'beta'``, ``'quadratic'``.
 
     Attributes:
         temperature_: The fitted scalar (temperature method only).
@@ -72,7 +78,7 @@ class Recalibrator:
     .. versionadded:: 0.2.0
     """
 
-    _METHODS = ("temperature", "isotonic")
+    _METHODS = ("temperature", "isotonic", "vector", "beta", "quadratic")
 
     def __init__(self, pipeline: Any, method: str = "temperature") -> None:
         if method not in self._METHODS:
@@ -88,6 +94,7 @@ class Recalibrator:
         self.method = method
         self.temperature_: float | None = None
         self.calibrators_: list[Any] | None = None
+        self._map: Any = None
         self._classes: np.ndarray | None = None
 
     # -------------------------------------------------------------- fitting
@@ -133,6 +140,15 @@ class Recalibrator:
                 nll,
                 len(y_index),
             )
+        elif self.method != "isotonic":
+            from .._internal.experimental import experimental_notice
+            from ._calibrators import fit_calibrator
+
+            experimental_notice("uncertainty", f"Recalibrator(method={self.method!r})",
+                                logger=logger)
+            self._map = fit_calibrator(self.method, proba, y_index)
+            logger.info("[Recalibrator] Fitted %s calibration (n_cal=%d)", self.method,
+                        len(y_index))
         else:
             from sklearn.isotonic import IsotonicRegression
 
@@ -186,6 +202,8 @@ class Recalibrator:
         proba = _proba_matrix(self.pipeline, X)
         if self.method == "temperature":
             return apply_temperature(proba, self.temperature_)
+        if self._map is not None:
+            return self._map(proba)
 
         calibrated = np.column_stack(
             [

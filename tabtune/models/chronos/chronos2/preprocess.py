@@ -1,13 +1,17 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# TabTune vendoring note: the single edit is ``chronos.df_utils`` -> ``..df_utils``.
+# TabTune vendoring note: the edits are ``chronos.df_utils`` -> ``..df_utils`` and
+# ``prepare_inputs``, backported verbatim from upstream v3.0.0 for the vendored
+# Chronos-3 pipeline (its ``validate_prepared_schema`` stays in ``dataset.py``, as
+# in v2.3.2, and is imported lazily there to avoid a cycle). Nothing else uses it,
+# so Chronos-2 behaviour is unchanged.
 
 """
 Preprocessing module for converting various input formats to list[PreparedInput] expected by Chronos2Dataset.
 """
 
-from typing import Any, TypedDict
+from typing import Any, Mapping, Sequence, TypedDict, cast
 
 import numpy as np
 import pandas as pd
@@ -25,6 +29,28 @@ class PreparedInput(TypedDict):
     n_targets: int
     n_covariates: int
     n_future_covariates: int
+
+
+def prepare_inputs(
+    inputs: "torch.Tensor | np.ndarray | Sequence[torch.Tensor | np.ndarray | Mapping[str, Any]]",
+    prediction_length: int,
+) -> Sequence[PreparedInput]:
+    """``inputs`` in any of the formats of ``Chronos2Dataset`` as prepared inputs: a 3-d tensor or array, a list of
+    tensors or arrays, a list of dicts, or prepared inputs (returned as they are, e.g. a lazy sequence)."""
+    from .dataset import validate_prepared_schema
+
+    if len(inputs) == 0:
+        raise ValueError("`inputs` is empty. Please provide at least one time series.")
+    if isinstance(inputs, (torch.Tensor, np.ndarray)):
+        return from_tensor(inputs, prediction_length=prediction_length)
+    if isinstance(inputs[0], (torch.Tensor, np.ndarray)):
+        return from_list_of_tensors(
+            cast("list[torch.Tensor | np.ndarray]", inputs), prediction_length=prediction_length
+        )
+    if "context" in inputs[0]:
+        validate_prepared_schema(inputs[0])
+        return cast(Sequence[PreparedInput], inputs)
+    return from_list_of_dicts(cast(list[dict], inputs), prediction_length=prediction_length)
 
 
 def from_tensor(

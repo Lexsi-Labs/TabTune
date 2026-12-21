@@ -49,7 +49,7 @@ ridge = SklearnBackend(lambda: make_pipeline(SimpleImputer(), Ridge(alpha=1.0)))
 score("Ridge, lag design", "TabularTS-GBM", backend=ridge)
 
 logger.info("\n" + "=" * 80)
-logger.info("📊 Tabular Forecaster Comparison")
+logger.info("Tabular Forecaster Comparison")
 logger.info("=" * 80)
 for label, mase, kind in results:
     logger.info(f"   {label:<22} mase={mase:.3f}  {kind}")

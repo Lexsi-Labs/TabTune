@@ -59,7 +59,7 @@ logger = logging.getLogger('tabtune')
 logger.info("="*80)
 logger.info("EXAMPLE 12: Fine-Tuning Strategies Comparison for Regression")
 logger.info("="*80)
-logger.info("\\n📊 Loading California Housing Dataset...")
+logger.info("\\nLoading California Housing Dataset...")
 logger.info("   Task: Predict median house value (Continuous Target)")
 
 try:
@@ -71,13 +71,13 @@ try:
     X = X.iloc[:1000]
     y = y.iloc[:1000]
     
-    logger.info(f"✅ Successfully loaded dataset: California Housing")
+    logger.info(f"Successfully loaded dataset: California Housing")
     logger.info(f"   - Features: {X.shape[1]}")
     logger.info(f"   - Samples: {X.shape[0]}")
     logger.info(f"   - Target Range: [{y.min():.2f}, {y.max():.2f}]")
     
 except Exception as e:
-    logger.error(f"❌ Failed to load dataset: {e}")
+    logger.error(f"Failed to load dataset: {e}")
     sys.exit(1)
 
 # Split data
@@ -102,11 +102,11 @@ logger.info("="*80)
 logger.info("\\n" + "="*80)
 logger.info("STRATEGY 1: Inference (Zero-Shot Learning)")
 logger.info("="*80)
-logger.info("\\n📝 What it does:")
+logger.info("\\nWhat it does:")
 logger.info("   - Uses pre-trained weights directly")
 logger.info("   - No training/fine-tuning performed on the continuous targets")
 
-logger.info("\\n🔄 Initializing inference pipeline (ContextTab)...")
+logger.info("\\nInitializing inference pipeline (ContextTab)...")
 pipeline_inference = TabularPipeline(
     model_name='Mitra',
     task_type='regression',
@@ -114,9 +114,9 @@ pipeline_inference = TabularPipeline(
     finetune_mode="turn_by_turn"
 )
 
-logger.info("🔄 Fitting (just setting up regression context, no training)...")
+logger.info("Fitting (just setting up regression context, no training)...")
 pipeline_inference.fit(X_train, y_train)
-logger.info("📊 Evaluating...")
+logger.info("Evaluating...")
 metrics_inference = pipeline_inference.evaluate(X_test, y_test)
 results['Inference (ContextTab)'] = metrics_inference
 logger.info(f"   R2 Score: {metrics_inference.get('r2', 0):.4f}")
@@ -128,11 +128,11 @@ logger.info(f"   R2 Score: {metrics_inference.get('r2', 0):.4f}")
 logger.info("\\n" + "="*80)
 logger.info("STRATEGY 2: Meta-Learning Fine-Tuning")
 logger.info("="*80)
-logger.info("\\n📝 What it does:")
+logger.info("\\nWhat it does:")
 logger.info("   - Episodic training that mimics in-context learning")
 logger.info("   - Recommended: Default for ICL models like TabDPT or ContextTab")
 
-logger.info("\\n🔄 Initializing meta-learning pipeline (TabDPT)...")
+logger.info("\\nInitializing meta-learning pipeline (TabDPT)...")
 pipeline_meta = TabularPipeline(
     model_name='TabDPT',
     task_type='regression',
@@ -149,9 +149,9 @@ pipeline_meta = TabularPipeline(
     }
 )
 
-logger.info("🔄 Fitting with meta-learning (episodic training)...")
+logger.info("Fitting with meta-learning (episodic training)...")
 pipeline_meta.fit(X_train, y_train)
-logger.info("📊 Evaluating...")
+logger.info("Evaluating...")
 metrics_meta = pipeline_meta.evaluate(X_test, y_test)
 results['Meta-Learning (TabDPT)'] = metrics_meta
 logger.info(f"   R2 Score: {metrics_meta.get('r2', 0):.4f}")
@@ -163,11 +163,11 @@ logger.info(f"   R2 Score: {metrics_meta.get('r2', 0):.4f}")
 logger.info("\\n" + "="*80)
 logger.info("STRATEGY 3: Turn-by-Turn Fine-Tuning (SFT)")
 logger.info("="*80)
-logger.info("\\n📝 What it does:")
+logger.info("\\nWhat it does:")
 logger.info("   - Standard sequential supervised training")
 logger.info("   - Distinct 'finetune_mode' required for models like TabPFN in Regression.")
 
-logger.info("\\n🔄 Initializing Turn-by-Turn pipeline (TabPFN)...")
+logger.info("\\nInitializing Turn-by-Turn pipeline (TabPFN)...")
 pipeline_sft = TabularPipeline(
     model_name='TabPFN',
     task_type='regression',
@@ -179,9 +179,9 @@ pipeline_sft = TabularPipeline(
     }
 )
 
-logger.info("🔄 Fitting with Turn-by-Turn supervised training...")
+logger.info("Fitting with Turn-by-Turn supervised training...")
 pipeline_sft.fit(X_train, y_train)
-logger.info("📊 Evaluating...")
+logger.info("Evaluating...")
 metrics_sft = pipeline_sft.evaluate(X_test, y_test)
 results['SFT (TabPFN)'] = metrics_sft
 logger.info(f"   R2 Score: {metrics_sft.get('r2', 0):.4f}")
@@ -194,14 +194,14 @@ logger.info(f"   R2 Score: {metrics_sft.get('r2', 0):.4f}")
 logger.info("\\n" + "="*80)
 logger.info("SUMMARY: Fine-Tuning Strategy Comparison (Regression)")
 logger.info("="*80)
-logger.info("\\n📊 Performance Comparison:")
+logger.info("\\nPerformance Comparison:")
 
 for strategy, metrics in results.items():
     r2 = metrics.get('r2', 0)
     rmse = metrics.get('rmse', 0)
     logger.info(f"   {strategy:30s} - R2 Score: {r2:.4f}, RMSE: {rmse:.4f}")
 
-logger.info("\\n✨ When to Use Each Strategy:")
+logger.info("\\nWhen to Use Each Strategy:")
 logger.info("\\n   1. Inference:")
 logger.info("      - Pre-trained model context generalizes well continuously")
 logger.info("\\n   2. Meta-Learning:")
@@ -210,5 +210,5 @@ logger.info("\\n   3. SFT / Turn-by-Turn:")
 logger.info("      - Required for models enforcing continuous loss adjustments sequentially (TabPFN).")
 
 logger.info("\\n" + "="*80)
-logger.info("✅ Example 12 Complete: Regression Fine-Tuning Strategies Demonstration")
+logger.info("Example 12 Complete: Regression Fine-Tuning Strategies Demonstration")
 logger.info("="*80)

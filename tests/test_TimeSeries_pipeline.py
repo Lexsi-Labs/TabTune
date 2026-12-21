@@ -650,3 +650,50 @@ def test_evaluate_scores_each_target_on_its_own_scale():
     assert set(metrics["per_target"]) == {"sales", "traffic"}
     assert metrics["mae"] == pytest.approx(0.0)
     assert metrics["per_target"]["traffic"]["mae"] == pytest.approx(0.0)
+
+
+class TextAdapter(LastValueAdapter):
+    """Shifts the forecast by the number of characters of the text it is given."""
+
+    seen_text: list = []
+
+    def forecast(self, panel, config):
+        type(self).seen_text.append(panel.text)
+        output = super().forecast(panel, config)
+        shift = 0.0 if panel.text is None else float(len(panel.text.note))
+        return AdapterOutput(point=output.point + shift, quantiles=output.quantiles + shift)
+
+
+def test_text_reaches_a_text_model_and_is_part_of_the_cache_key():
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class Note:
+        note: str
+
+    register_time_series_model(_spec(name="TextModel", adapter=TextAdapter, supports_text=True))
+    TextAdapter.seen_text = []
+    pipe = _pipe(model="TextModel", cache="memory").fit(_history(), SCHEMA)
+    plain = pipe.predict()
+    steered = pipe.predict(text=Note("abc"))
+    assert TextAdapter.seen_text == [None, Note("abc")]
+    np.testing.assert_array_equal(steered.point, plain.point + 3)
+    assert steered.metadata["text_steered"] and not plain.metadata["text_steered"]
+    # Cached: neither request is served the other's result.
+    np.testing.assert_array_equal(pipe.predict().point, plain.point)
+    np.testing.assert_array_equal(pipe.predict(text=Note("abcd")).point, plain.point + 4)
+    assert len(TextAdapter.seen_text) == 3
+    # The fitted history never carries the text.
+    assert pipe.history_.text is None
+
+
+def test_text_is_refused_by_models_and_tasks_that_cannot_read_it():
+    pipe = _pipe().fit(_history(), SCHEMA)
+    with pytest.raises(ConfigError, match="cannot be steered by text"):
+        pipe.predict(text="texts.json")
+    register_time_series_model(_spec(name="TextModel", adapter=TextAdapter, supports_text=True))
+    imputer = TimeSeriesPipeline(
+        "TextModel", task_type="imputation", tuning_params={"device": "cpu"}
+    )
+    with pytest.raises(ConfigError, match="steers forecasts only"):
+        imputer.fit(_history(), SCHEMA).predict(text="texts.json")

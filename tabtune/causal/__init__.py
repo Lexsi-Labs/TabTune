@@ -37,6 +37,7 @@ from .estimators import (
 )
 from .graph import GraphBuilder, Identifier
 from .leaderboard import CausalLeaderboard
+from .multitreatment import MultiTreatmentTLearner, PFNCausalBackend
 from .refute import Refuter
 from .reporter import Reporter
 
@@ -59,6 +60,8 @@ __all__ = [
     "RLearner",
     "CausalForestEstimator",
     "ESTIMATOR_REGISTRY",
+    "MultiTreatmentTLearner",
+    "PFNCausalBackend",
     # Step 3 + audits
     "Refuter",
     "ProxyAuditor",

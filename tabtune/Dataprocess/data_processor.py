@@ -34,6 +34,12 @@ from .tabldm_preprocessor import TabLDMPreprocessor
 from .limixv2_preprocessor import LimiXV2Preprocessor
 from .kumo_preprocessor import KumoTabularPreprocessor
 from .tababax_preprocessor import TabAbaxPreprocessor
+from .lightpfn_preprocessor import LightPFNPreprocessor
+from .predictlm_preprocessor import PredictLMPreprocessor
+from .inpriora_preprocessor import InprioraPreprocessor
+from .causilo15_preprocessor import Causilo15Preprocessor
+from .nori_preprocessor import NoriPreprocessor
+from .firepfn_preprocessor import FirePFNPreprocessor
 from .regression.base_processor import RegressionDataProcessor
 from .regression.tabpfn_processor import TabPFNRegressionProcessor
 from .regression.contexttab_processor import ContextTabRegressionProcessor
@@ -82,6 +88,12 @@ class DataProcessor(BaseEstimator, TransformerMixin):
         'LimiXv2': {'categorical_encoding': 'limixv2_special'},
         'KumoTabular': {'categorical_encoding': 'kumo_special'},
         'TabAbax': {'categorical_encoding': 'tababax_special'},
+        'LightPFN': {'categorical_encoding': 'lightpfn_special'},
+        'PredictLM': {'categorical_encoding': 'predictlm_special'},
+        'Inpriora': {'categorical_encoding': 'inpriora_special'},
+        'Causilo15': {'categorical_encoding': 'causilo15_special'},
+        'Nori': {'categorical_encoding': 'nori_special'},
+        'FirePFN': {'categorical_encoding': 'firepfn_special'},
     }
 
     def __init__(
@@ -236,6 +248,12 @@ class DataProcessor(BaseEstimator, TransformerMixin):
             'limixv2_special': LimiXV2Preprocessor,
             'kumo_special': KumoTabularPreprocessor,
             'tababax_special': TabAbaxPreprocessor,
+            'lightpfn_special': LightPFNPreprocessor,
+            'predictlm_special': PredictLMPreprocessor,
+            'inpriora_special': InprioraPreprocessor,
+            'causilo15_special': Causilo15Preprocessor,
+            'nori_special': NoriPreprocessor,
+            'firepfn_special': FirePFNPreprocessor,
         }
         if self.categorical_encoding in special_encoders:
             logger.info(f"[DataProcessor] Using special preprocessor for: {self.model_name}")
@@ -252,6 +270,18 @@ class DataProcessor(BaseEstimator, TransformerMixin):
             if self.categorical_encoding in ('limixv2_special', 'kumo_special'):
                 return PreprocessorClass(task_type=self.task_type)
             if self.categorical_encoding == 'tababax_special':
+                return PreprocessorClass(task_type=self.task_type)
+            if self.categorical_encoding == 'lightpfn_special':
+                return PreprocessorClass(task_type=self.task_type)
+            if self.categorical_encoding == 'predictlm_special':
+                return PreprocessorClass(task_type=self.task_type)
+            if self.categorical_encoding == 'inpriora_special':
+                return PreprocessorClass(task_type=self.task_type)
+            if self.categorical_encoding == 'causilo15_special':
+                return PreprocessorClass(task_type=self.task_type)
+            if self.categorical_encoding == 'nori_special':
+                return PreprocessorClass(task_type=self.task_type)
+            if self.categorical_encoding == 'firepfn_special':
                 return PreprocessorClass(task_type=self.task_type)
             if self.categorical_encoding == 'xrfm_special':
                 # XRFM preprocessor needs task_type (label-encode target for classification).
@@ -349,6 +379,12 @@ class DataProcessor(BaseEstimator, TransformerMixin):
             if target_scaling is None:
                 target_scaling = 'none'
             return RegressionDataProcessor(target_scaling_strategy=target_scaling)
+        elif self.model_name == 'TabAbax':
+            # Normalises the target itself (Yeo-Johnson + standardise) and
+            # predicts in the original space.
+            if target_scaling is None:
+                target_scaling = 'none'
+            return RegressionDataProcessor(target_scaling_strategy=target_scaling)
         elif self.model_name == 'LimiXv2':
             # Scales the target itself and predicts in the original space.
             if target_scaling is None:
@@ -359,6 +395,32 @@ class DataProcessor(BaseEstimator, TransformerMixin):
                 target_scaling = 'none'
             return RegressionDataProcessor(target_scaling_strategy=target_scaling)
         elif self.model_name == 'Causilo':
+            if target_scaling is None:
+                target_scaling = 'none'
+            return RegressionDataProcessor(target_scaling_strategy=target_scaling)
+        elif self.model_name == 'LightPFN':
+            # Normalises the target with the context rows itself and predicts in the original space.
+            if target_scaling is None:
+                target_scaling = 'none'
+            return RegressionDataProcessor(target_scaling_strategy=target_scaling)
+        elif self.model_name == 'PredictLM':
+            # Standardises the target per context and predicts in the original space.
+            if target_scaling is None:
+                target_scaling = 'none'
+            return RegressionDataProcessor(target_scaling_strategy=target_scaling)
+        elif self.model_name == 'Nori':
+            # Standardises the target itself and predicts in the original space.
+            if target_scaling is None:
+                target_scaling = 'none'
+            return RegressionDataProcessor(target_scaling_strategy=target_scaling)
+        elif self.model_name == 'Causilo15':
+            # Standardises the target itself and predicts in the original space.
+            if target_scaling is None:
+                target_scaling = 'none'
+            return RegressionDataProcessor(target_scaling_strategy=target_scaling)
+        elif self.model_name == 'Inpriora':
+            # Standardises the target, applies per-member target transforms and
+            # predicts in the original space.
             if target_scaling is None:
                 target_scaling = 'none'
             return RegressionDataProcessor(target_scaling_strategy=target_scaling)

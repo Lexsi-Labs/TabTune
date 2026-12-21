@@ -15,7 +15,7 @@ Dataset: OpenML 1461 (bank-marketing) - Bank Marketing Dataset
 Industry: Banking/Finance
 Samples: ~45211
 Task: Binary classification (marketing campaign success)
-Note: Large dataset, good for comprehensive comparisons
+Note: a large dataset, useful for model comparisons
 """
 
 import sys
@@ -56,10 +56,10 @@ logger = logging.getLogger('tabtune')
 logger.info("="*80)
 logger.info("EXAMPLE 4: Model Comparison with TabularLeaderboard")
 logger.info("="*80)
-logger.info("\n📊 Loading Bank Marketing Dataset (OpenML ID: 1461)...")
+logger.info("\nLoading Bank Marketing Dataset (OpenML ID: 1461)...")
 logger.info("   Industry: Banking/Finance")
 logger.info("   Task: Predict marketing campaign success")
-logger.info("   Note: Large dataset for comprehensive model comparison")
+logger.info("   Note: a large dataset for model comparison")
 
 try:
     # Load the Bank Marketing dataset from OpenML
@@ -73,27 +73,27 @@ try:
     if not isinstance(y, pd.Series):
         y = pd.Series(y, name='target')
     
-    logger.info(f"✅ Successfully loaded dataset: {dataset.name}")
+    logger.info(f"Successfully loaded dataset: {dataset.name}")
     logger.info(f"   - Features: {X.shape[1]}")
     logger.info(f"   - Samples: {X.shape[0]}")
     logger.info(f"   - Target classes: {len(np.unique(y))}")
     logger.info(f"   - Target distribution: {dict(y.value_counts())}")
     
 except Exception as e:
-    logger.error(f"❌ Failed to load OpenML dataset: {e}")
+    logger.error(f"Failed to load OpenML dataset: {e}")
     logger.info("Falling back to sklearn breast cancer dataset...")
     from sklearn.datasets import load_breast_cancer
     data = load_breast_cancer()
     X = pd.DataFrame(data.data, columns=data.feature_names)
     y = pd.Series(data.target, name='target')
-    logger.info("✅ Loaded fallback dataset")
+    logger.info("Loaded fallback dataset")
 
 # Split data
 X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=0.25, random_state=42, stratify=y
 )
 
-logger.info(f"\n📊 Data split: {X_train.shape[0]} train, {X_test.shape[0]} test samples")
+logger.info(f"\nData split: {X_train.shape[0]} train, {X_test.shape[0]} test samples")
 
 # ============================================================================
 # DEMONSTRATION: Using TabularLeaderboard
@@ -102,7 +102,7 @@ logger.info(f"\n📊 Data split: {X_train.shape[0]} train, {X_test.shape[0]} tes
 logger.info("\n" + "="*80)
 logger.info("KEY DEMONSTRATION: Easy Model Comparison with TabularLeaderboard")
 logger.info("="*80)
-logger.info("\n✨ Benefits:")
+logger.info("\nBenefits:")
 logger.info("   - Compare multiple models simultaneously")
 logger.info("   - Automatic ranking by metrics")
 logger.info("   - Clean, organized results")
@@ -113,18 +113,18 @@ logger.info("   - No need to manually track results\n")
 # ============================================================================
 
 logger.info("1️⃣  Initializing TabularLeaderboard...")
-logger.info("   📝 The leaderboard takes train/test splits as input")
-logger.info("   📝 All models will be evaluated on the same test set")
+logger.info("   The leaderboard takes train/test splits as input")
+logger.info("   All models will be evaluated on the same test set")
 
 leaderboard = TabularLeaderboard(X_train, X_test, y_train, y_test)
-logger.info("✅ Leaderboard initialized")
+logger.info("Leaderboard initialized")
 
 # ============================================================================
 # Step 2: Add Models to Compare
 # ============================================================================
 
 logger.info("\n2️⃣  Adding models to compare...")
-logger.info("   📝 We'll add different models and configurations\n")
+logger.info("   We'll add different models and configurations\n")
 
 # Model 1: TabPFN with inference
 logger.info("   ➕ Adding TabPFN (Inference mode)...")
@@ -133,7 +133,7 @@ leaderboard.add_model(
     tuning_strategy='inference',  # Zero-shot
     model_params={}  # Use default model parameters
 )
-logger.info("      ✅ TabPFN (inference) added")
+logger.info("      TabPFN (inference) added")
 
 # Model 2: TabICL with inference
 logger.info("   ➕ Adding TabICL (Inference mode)...")
@@ -142,7 +142,7 @@ leaderboard.add_model(
     tuning_strategy='inference',
     model_params={}
 )
-logger.info("      ✅ TabICL (inference) added")
+logger.info("      TabICL (inference) added")
 
 # Model 3: TabICL with fine-tuning (meta-learning)
 logger.info("   ➕ Adding TabICL (Fine-tuned with meta-learning)...")
@@ -161,7 +161,7 @@ leaderboard.add_model(
         'show_progress': False  # Disable progress bars for cleaner output
     }
 )
-logger.info("      ✅ TabICL (finetuned) added")
+logger.info("      TabICL (finetuned) added")
 
 # Model 4: OrionMSP with inference
 logger.info("   ➕ Adding OrionMSP (Inference mode)...")
@@ -170,7 +170,7 @@ leaderboard.add_model(
     tuning_strategy='inference',
     model_params={}
 )
-logger.info("      ✅ OrionMSP (inference) added")
+logger.info("      OrionMSP (inference) added")
 
 # Model 5: OrionMSP with fine-tuning
 logger.info("   ➕ Adding OrionMSP (Fine-tuned with meta-learning)...")
@@ -189,20 +189,20 @@ leaderboard.add_model(
         'show_progress': False
     }
 )
-logger.info("      ✅ OrionMSP (finetuned) added")
+logger.info("      OrionMSP (finetuned) added")
 
-logger.info("\n✅ All models added to leaderboard")
+logger.info("\nAll models added to leaderboard")
 
 # ============================================================================
 # Step 3: Run the Leaderboard
 # ============================================================================
 
 logger.info("\n3️⃣  Running leaderboard (training and evaluating all models)...")
-logger.info("   📝 This will:")
+logger.info("   This will:")
 logger.info("      - Train/evaluate each model configuration")
 logger.info("      - Collect metrics for each")
 logger.info("      - Rank models by specified metric")
-logger.info("\n   ⏳ This may take a few minutes...\n")
+logger.info("\n   This may take a few minutes...\n")
 
 # Run the leaderboard, ranking by ROC AUC score
 # Other options: 'accuracy', 'f1_score', 'precision', 'recall', 'mcc'
@@ -214,7 +214,7 @@ results_df = leaderboard.run(rank_by='roc_auc_score')
 
 logger.info("\n4️⃣  Leaderboard Results:")
 logger.info("="*80)
-logger.info("\n📊 Models ranked by ROC AUC Score (best to worst):\n")
+logger.info("\nModels ranked by ROC AUC Score (best to worst):\n")
 
 # Display the results in a readable format
 for idx, row in results_df.iterrows():
@@ -234,19 +234,19 @@ logger.info("\n" + "="*80)
 # SUMMARY: Leaderboard Benefits
 # ============================================================================
 
-logger.info("\n✨ Key Takeaways:")
+logger.info("\nKey Takeaways:")
 logger.info("   1. Easy Comparison: All models evaluated on same test set")
 logger.info("   2. Automatic Ranking: Results sorted by your chosen metric")
-logger.info("   3. Comprehensive Metrics: Multiple metrics computed automatically")
+logger.info("   3. Metrics: several metrics computed automatically")
 logger.info("   4. Flexible: Add any model/configuration combination")
 logger.info("   5. Clean Output: Organized results in DataFrame format")
 
-logger.info("\n💡 Use Cases:")
+logger.info("\nUse Cases:")
 logger.info("   - Model selection: Find best model for your dataset")
 logger.info("   - Configuration tuning: Compare different hyperparameters")
 logger.info("   - Strategy comparison: Compare inference vs fine-tuning")
 logger.info("   - Baseline establishment: Compare against standard models")
 
 logger.info("\n" + "="*80)
-logger.info("✅ Example 4 Complete: Model Comparison Demonstration")
+logger.info("Example 4 Complete: Model Comparison Demonstration")
 logger.info("="*80)

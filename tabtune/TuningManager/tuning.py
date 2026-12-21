@@ -61,10 +61,15 @@ from ..models.tabpfnv26 import TabPFNv26Classifier
 from ..models.tabpfnv3 import TabPFNv3Classifier
 from ..models.tabpfnv35 import TabPFNv35Classifier
 from ..models.causilo import CausiloTabTuneClassifier
+from ..models.causilo import Causilo15TabTuneClassifier
 from ..models.tabldm import TabLDMTabTuneClassifier
 from ..models.limixv2 import LimiXV2Classifier
 from ..models.kumo import KumoTabularClassifier
 from ..models.tababax import TabAbaxTabTuneClassifier
+from ..models.firepfn.tabtune_support import FirePFNTabTuneClassifier
+from ..models.lightpfn import LightPFNTabTuneClassifier
+from ..models.predictlm import PredictLMTabTuneClassifier
+from ..models.inpriora import InprioraTabTuneClassifier
 from ..models.tabpfnv26.regressor import TabPFNRegressor as TabPFNv26Regressor
 from ..models.regression.tabpfnv26.regressor import TabPFNv26RegressorWrapper
 from ..models.regression.tabpfnv3.regressor import TabPFNv3RegressorWrapper
@@ -73,10 +78,15 @@ from ..models.regression.tabpfnv35.regressor import (
     TabPFNv35RegressorWrapper,
 )
 from ..models.regression.causilo.regressor import CausiloRegressorWrapper
+from ..models.regression.causilo15.regressor import Causilo15RegressorWrapper
 from ..models.regression.tabldm.regressor import TabLDMRegressorWrapper
 from ..models.regression.limixv2.regressor import LimiXV2RegressorWrapper
 from ..models.regression.kumo.regressor import KumoTabularRegressorWrapper
 from ..models.regression.tababax.regressor import TabAbaxRegressorWrapper
+from ..models.regression.lightpfn.regressor import LightPFNRegressorWrapper
+from ..models.regression.predictlm.regressor import PredictLMRegressorWrapper
+from ..models.regression.inpriora.regressor import InprioraRegressorWrapper
+from ..models.regression.nori.regressor import NoriRegressorWrapper
 
 
 from ..models.contexttab.contexttab import to_device
@@ -267,7 +277,9 @@ class TuningManager:
                               TabPFNv35RegressorWrapper, TabPFNv35FastRegressorWrapper,
                               CausiloRegressorWrapper, TabLDMRegressorWrapper,
                               LimiXV2RegressorWrapper, KumoTabularRegressorWrapper,
-                              TabAbaxRegressorWrapper)):
+                              TabAbaxRegressorWrapper, InprioraRegressorWrapper, PredictLMRegressorWrapper,
+                              NoriRegressorWrapper,
+                              Causilo15RegressorWrapper, LightPFNRegressorWrapper)):
             if strategy == 'inference':
                 logger.info("[TuningManager] Regression model - inference path")
                 model.fit(X_train, y_train)
@@ -285,6 +297,18 @@ class TuningManager:
             # Limix regression finetune
             if isinstance(model, LimixRegressorWrapper) and strategy == "finetune":
                 return self._finetune_limix_regression(model, X_train, y_train, params_copy)
+
+            # TabDPT regression: the validated episodic loop is the default; the 0.2.x
+            # turn-by-turn loop runs only when finetune_mode='turn_by_turn' is asked for.
+            tabdpt_mode = (params or {}).get('finetune_mode') if isinstance(params, dict) else None
+            if isinstance(model, TabDPTRegressorWrapper) and (
+                strategy == "peft"
+                or (strategy == "finetune" and tabdpt_mode in (None, "episodic", "validated"))
+            ):
+                params_copy.pop('peft_config', None)
+                peft = regression_peft_config if regression_peft_config is not None else ({} if strategy == "peft" else None)
+                return self._finetune_tabdpt_episodic(model, X_train, y_train, params_copy,
+                                                      peft_config=peft, task="regression")
 
             if isinstance(model, TabDPTRegressorWrapper) and strategy == "finetune":
                 params_copy = dict(params) if isinstance(params, dict) else {}
@@ -319,6 +343,13 @@ class TuningManager:
                 return self._finetune_tabldm(model, X_train, y_train, params_copy,
                                              peft_config=regression_peft_config, task="regression")
 
+            # Causilo 1.5 regression finetune (episodic; PEFT supported). Checked
+            # before Causilo: Causilo15RegressorWrapper subclasses its wrapper.
+            if isinstance(model, Causilo15RegressorWrapper) and strategy in ("finetune", "peft"):
+                params_copy.pop('peft_config', None)
+                return self._finetune_causilo15(model, X_train, y_train, params_copy,
+                                                peft_config=regression_peft_config, task="regression")
+
             # Causilo regression finetune (episodic; PEFT supported)
             if isinstance(model, CausiloRegressorWrapper) and strategy in ("finetune", "peft"):
                 params_copy.pop('peft_config', None)
@@ -342,6 +373,30 @@ class TuningManager:
                 params_copy.pop('peft_config', None)
                 return self._finetune_tababax(model, X_train, y_train, params_copy,
                                               peft_config=regression_peft_config, task="regression")
+
+            # LightPFN regression finetune (episodic; PEFT supported)
+            if isinstance(model, LightPFNRegressorWrapper) and strategy in ("finetune", "peft"):
+                params_copy.pop('peft_config', None)
+                return self._finetune_lightpfn(model, X_train, y_train, params_copy,
+                                               peft_config=regression_peft_config, task="regression")
+
+            # PredictLM regression finetune (episodic; PEFT supported)
+            if isinstance(model, PredictLMRegressorWrapper) and strategy in ("finetune", "peft"):
+                params_copy.pop('peft_config', None)
+                return self._finetune_predictlm(model, X_train, y_train, params_copy,
+                                                peft_config=regression_peft_config, task="regression")
+
+            # Inpriora regression finetune (episodic; PEFT supported)
+            if isinstance(model, InprioraRegressorWrapper) and strategy in ("finetune", "peft"):
+                params_copy.pop('peft_config', None)
+                return self._finetune_inpriora(model, X_train, y_train, params_copy,
+                                               peft_config=regression_peft_config, task="regression")
+
+            # Nori regression finetune (episodic pinball over 999 quantiles; PEFT supported)
+            if isinstance(model, NoriRegressorWrapper) and strategy in ("finetune", "peft"):
+                params_copy.pop('peft_config', None)
+                return self._finetune_nori(model, X_train, y_train, params_copy,
+                                           peft_config=regression_peft_config, task="regression")
 
             # TabPFNv3.5 regression finetune (native default; turn-by-turn alternative)
             if isinstance(model, TabPFNv35RegressorWrapper) and strategy == "finetune":
@@ -417,6 +472,7 @@ class TuningManager:
         
         params_copy = dict(params) if isinstance(params, dict) else {}
         _normalise_device_param(params_copy)
+        explicit_mode = params_copy.get('finetune_mode')
         finetune_mode = params_copy.pop('finetune_mode', 'meta-learning')
         save_checkpoint_path = params_copy.pop('save_checkpoint_path', None)
         if save_checkpoint_path is None:
@@ -497,6 +553,12 @@ class TuningManager:
                                           peft_config=peft_config, task="classification")
             is_finetuned = True
 
+        elif isinstance(model, Causilo15TabTuneClassifier) and selected_strategy in ('finetune', 'peft'):
+            # Before Causilo: Causilo15TabTuneClassifier subclasses CausiloTabTuneClassifier.
+            model = self._finetune_causilo15(model, X_train, y_train, params=params_copy,
+                                             peft_config=peft_config, task="classification")
+            is_finetuned = True
+
         elif isinstance(model, CausiloTabTuneClassifier) and selected_strategy in ('finetune', 'peft'):
             model = self._finetune_causilo(model, X_train, y_train, params=params_copy,
                                            peft_config=peft_config, task="classification")
@@ -515,6 +577,26 @@ class TuningManager:
         elif isinstance(model, TabAbaxTabTuneClassifier) and selected_strategy in ('finetune', 'peft'):
             model = self._finetune_tababax(model, X_train, y_train, params=params_copy,
                                            peft_config=peft_config, task="classification")
+            is_finetuned = True
+
+        elif isinstance(model, FirePFNTabTuneClassifier) and selected_strategy in ('finetune', 'peft'):
+            model = self._finetune_firepfn(model, X_train, y_train, params=params_copy,
+                                           peft_config=peft_config, task="classification")
+            is_finetuned = True
+
+        elif isinstance(model, PredictLMTabTuneClassifier) and selected_strategy in ('finetune', 'peft'):
+            model = self._finetune_predictlm(model, X_train, y_train, params=params_copy,
+                                             peft_config=peft_config, task="classification")
+            is_finetuned = True
+
+        elif isinstance(model, InprioraTabTuneClassifier) and selected_strategy in ('finetune', 'peft'):
+            model = self._finetune_inpriora(model, X_train, y_train, params=params_copy,
+                                            peft_config=peft_config, task="classification")
+            is_finetuned = True
+
+        elif isinstance(model, LightPFNTabTuneClassifier) and selected_strategy in ('finetune', 'peft'):
+            model = self._finetune_lightpfn(model, X_train, y_train, params=params_copy,
+                                            peft_config=peft_config, task="classification")
             is_finetuned = True
 
         elif isinstance(model, TabPFNv35Classifier) and selected_strategy in ('finetune', 'peft'):
@@ -561,11 +643,18 @@ class TuningManager:
             is_finetuned = True
         
         elif isinstance(model, TabDPTClassifier) and selected_strategy in ('finetune','peft'):
-            if finetune_mode == 'sft':
+            # Validated episodic fine-tuning (with the pretrained fallback) is the default;
+            # 'meta-learning' and 'sft' run the unvalidated 0.2.x loops when asked for.
+            if explicit_mode is None or finetune_mode in ('episodic', 'validated'):
+                logger.info("[TuningManager] Using validated episodic fine-tuning for TabDPT")
+                peft = peft_config if peft_config is not None else ({} if selected_strategy == 'peft' else None)
+                model = self._finetune_tabdpt_episodic(model, X_train, y_train, params=params_copy,
+                                                       peft_config=peft, task="classification")
+            elif finetune_mode == 'sft':
                 logger.info("[TuningManager] Using Pure SFT for TabDPT (task-optimized)")
                 self._finetune_tabdpt_pure_sft(model, X_train, y_train, params=params_copy, processor=processor, peft_config=peft_config)
-            else:  # default: 'meta-learning'
-                logger.info("[TuningManager] Using Episodic Meta-Learning for TabDPT (default)")
+            else:  # finetune_mode='meta-learning'
+                logger.info("[TuningManager] Using Episodic Meta-Learning for TabDPT")
                 self._finetune_tabdpt(model, X_train, y_train, params=params_copy, processor=processor, peft_config=peft_config)
             is_finetuned = True
 
@@ -645,6 +734,9 @@ class TuningManager:
         elif isinstance(model, TabLDMTabTuneClassifier) and selected_strategy == 'inference':
             logger.info("[TuningManager] Applying standard .fit() for TabLDM (inference mode)")
             model.fit(X_train, y_train)
+        elif isinstance(model, Causilo15TabTuneClassifier) and selected_strategy == 'inference':
+            logger.info("[TuningManager] Applying standard .fit() for Causilo15 (inference mode)")
+            model.fit(X_train, y_train)
         elif isinstance(model, CausiloTabTuneClassifier) and selected_strategy == 'inference':
             logger.info("[TuningManager] Applying standard .fit() for Causilo (inference mode)")
             model.fit(X_train, y_train)
@@ -656,6 +748,18 @@ class TuningManager:
             model.fit(X_train, y_train)
         elif isinstance(model, TabAbaxTabTuneClassifier) and selected_strategy == 'inference':
             logger.info("[TuningManager] Applying standard .fit() for TabAbax (inference mode)")
+            model.fit(X_train, y_train)
+        elif isinstance(model, FirePFNTabTuneClassifier) and selected_strategy == 'inference':
+            logger.info("[TuningManager] Applying standard .fit() for FirePFN (inference mode)")
+            model.fit(X_train, y_train)
+        elif isinstance(model, LightPFNTabTuneClassifier) and selected_strategy == 'inference':
+            logger.info("[TuningManager] Applying standard .fit() for LightPFN (inference mode)")
+            model.fit(X_train, y_train)
+        elif isinstance(model, PredictLMTabTuneClassifier) and selected_strategy == 'inference':
+            logger.info("[TuningManager] Applying standard .fit() for PredictLM (inference mode)")
+            model.fit(X_train, y_train)
+        elif isinstance(model, InprioraTabTuneClassifier) and selected_strategy == 'inference':
+            logger.info("[TuningManager] Applying standard .fit() for Inpriora (inference mode)")
             model.fit(X_train, y_train)
         elif isinstance(model, TabFMClassifier) and selected_strategy == 'inference':
             logger.info("[TuningManager] Applying standard .fit() for TabFM (zero-shot inference mode)")
@@ -4063,26 +4167,43 @@ class TuningManager:
 
     def _finetune_causilo(self, model, X_train, y_train, params=None, peft_config=None,
                           task="classification"):
-        """Episodic fine-tuning for Causilo, optionally with LoRA adapters.
+        """Validated episodic fine-tuning for Causilo (1.0), optionally with LoRA.
 
         Causilo ships as an inference library: its public prediction paths run
-        under ``torch.inference_mode()``, so they cannot be trained through. The
-        network itself is ordinary, and ``tabtune_support.finetune`` drives it
-        through ``ModelRunner.predict``, which is the same episodic scheme used
-        for the other in-context models here.
-
-        The estimator must be fitted first - that is what downloads the weights
-        and builds the preprocessing state the episodes are drawn from - so this
-        fits, fine-tunes, then refits to rebuild caches from the new weights.
+        under ``torch.inference_mode()``. ``tabtune.models.causilo.tabtune_support``
+        trains the network through upstream's ``ModelRunner.predict`` under the
+        shared validated episodic driver and leaves the outcome on
+        ``model.finetune_report_``; it refits the context from the kept weights
+        itself. A second fine-tune of the same estimator starts again from the
+        checkpoint.
         """
         from ..models.causilo.tabtune_support import finetune as causilo_finetune
 
         logger.info("[TuningManager] Starting Causilo episodic fine-tuning (%s)", task)
+        if getattr(model, "_tabtune_finetuned", False):
+            model._engine = None
+            model._tabtune_finetuned = False
         model.fit(X_train, y_train)
         causilo_finetune(model, task=task, params=params, peft_config=peft_config)
-        # Weights changed, so the context prepared by the first fit is stale.
-        model.fit(X_train, y_train)
         logger.info("[TuningManager] Causilo fine-tuning complete")
+        return model
+
+    def _finetune_causilo15(self, model, X_train, y_train, params=None, peft_config=None,
+                            task="classification"):
+        """Validated episodic fine-tuning for Causilo 1.5, optionally with LoRA.
+
+        Same driver as ``_finetune_causilo``; ``tabtune_support.finetune`` picks
+        the differentiable 1.5 forward from the fitted checkpoint.
+        """
+        from ..models.causilo.tabtune_support import finetune as causilo_finetune
+
+        logger.info("[TuningManager] Starting Causilo15 episodic fine-tuning (%s)", task)
+        if getattr(model, "_tabtune_finetuned", False):
+            model._engine = None
+            model._tabtune_finetuned = False
+        model.fit(X_train, y_train)
+        causilo_finetune(model, task=task, params=params, peft_config=peft_config)
+        logger.info("[TuningManager] Causilo15 fine-tuning complete")
         return model
 
     def _finetune_kumo(self, model, X_train, y_train, params=None, peft_config=None,
@@ -4125,6 +4246,24 @@ class TuningManager:
         logger.info("[TuningManager] LimiXv2 fine-tuning complete")
         return model
 
+    def _finetune_tabdpt_episodic(self, model, X_train, y_train, params=None, peft_config=None,
+                                  task="classification"):
+        """Validated episodic fine-tuning for TabDPT v1.3 (``finetune_mode='episodic'``), optionally with LoRA.
+
+        Runs ``tabtune.models.tabdpt.tabtune_support.finetune`` and leaves the
+        outcome on ``model.finetune_report_``. A second episodic fine-tune of
+        the same estimator starts again from the checkpoint.
+        """
+        from ..models.tabdpt.tabtune_support import finetune as tabdpt_finetune
+
+        logger.info("[TuningManager] Starting TabDPT episodic fine-tuning (%s)", task)
+        if getattr(model, "_tabtune_finetuned", False):
+            model.reset_weights()
+        model.fit(X_train, y_train)
+        tabdpt_finetune(model, task=task, params=params, peft_config=peft_config)
+        logger.info("[TuningManager] TabDPT fine-tuning complete")
+        return model
+
     def _finetune_tababax(self, model, X_train, y_train, params=None, peft_config=None,
                           task="classification"):
         """Validated episodic fine-tuning for TabAbax, optionally with LoRA.
@@ -4143,6 +4282,106 @@ class TuningManager:
         model.fit(X_train, y_train)
         tababax_finetune(model, task=task, params=params, peft_config=peft_config)
         logger.info("[TuningManager] TabAbax fine-tuning complete")
+        return model
+
+    def _finetune_lightpfn(self, model, X_train, y_train, params=None, peft_config=None,
+                           task="classification"):
+        """Validated episodic fine-tuning for LightPFN 2, optionally with LoRA.
+
+        Fits the estimator (loads the checkpoint and draws the ensemble members),
+        runs ``tabtune.models.lightpfn.tabtune_support.finetune`` and leaves the
+        outcome on ``model.finetune_report_``. A second fine-tune of the same
+        estimator starts again from the checkpoint.
+        """
+        from ..models.lightpfn.tabtune_support import finetune as lightpfn_finetune
+
+        logger.info("[TuningManager] Starting LightPFN episodic fine-tuning (%s)", task)
+        if getattr(model, "_tabtune_finetuned", False):
+            model.tabtune_reset()
+        model.fit(X_train, y_train)
+        lightpfn_finetune(model, task=task, params=params, peft_config=peft_config)
+        logger.info("[TuningManager] LightPFN fine-tuning complete")
+        return model
+
+    def _finetune_firepfn(self, model, X_train, y_train, params=None, peft_config=None,
+                          task="classification"):
+        """Validated episodic fine-tuning for FirePFN, optionally with LoRA.
+
+        Fits the estimator (loads the checkpoint, the preprocessing and the context),
+        runs ``tabtune.models.firepfn.tabtune_support.finetune`` and leaves the
+        outcome on ``model.finetune_report_``. A second fine-tune of the same
+        estimator starts again from the checkpoint.
+        """
+        from ..models.firepfn.tabtune_support import finetune as firepfn_finetune
+
+        logger.info("[TuningManager] Starting FirePFN episodic fine-tuning (%s)", task)
+        if getattr(model, "_tabtune_finetuned", False):
+            model.model_ = None
+            model._tabtune_finetuned = False
+        model.fit(X_train, y_train)
+        firepfn_finetune(model, task=task, params=params, peft_config=peft_config)
+        logger.info("[TuningManager] FirePFN fine-tuning complete")
+        return model
+
+    def _finetune_predictlm(self, model, X_train, y_train, params=None, peft_config=None,
+                            task="classification"):
+        """Validated episodic fine-tuning for PredictLM, optionally with LoRA.
+
+        Fits the estimator (loads the checkpoint and the context), runs
+        ``tabtune.models.predictlm.tabtune_support.finetune`` and leaves the
+        outcome on ``model.finetune_report_``. A second fine-tune of the same
+        estimator starts again from the checkpoint.
+        """
+        from ..models.predictlm.tabtune_support import finetune as predictlm_finetune
+
+        logger.info("[TuningManager] Starting PredictLM episodic fine-tuning (%s)", task)
+        if getattr(model, "_tabtune_finetuned", False):
+            model.model_ = None
+            model._tabtune_finetuned = False
+        model.fit(X_train, y_train)
+        predictlm_finetune(model, task=task, params=params, peft_config=peft_config)
+        logger.info("[TuningManager] PredictLM fine-tuning complete")
+        return model
+
+    def _finetune_inpriora(self, model, X_train, y_train, params=None, peft_config=None,
+                           task="classification"):
+        """Validated episodic fine-tuning for Inpriora, optionally with LoRA.
+
+        Fits the estimator (loads the checkpoint and builds the ensemble views),
+        runs ``tabtune.models.inpriora.tabtune_support.finetune`` and leaves the
+        outcome on ``model.finetune_report_``. A second fine-tune of the same
+        estimator starts again from the checkpoint.
+        """
+        from ..models.inpriora.tabtune_support import finetune as inpriora_finetune
+
+        logger.info("[TuningManager] Starting Inpriora episodic fine-tuning (%s)", task)
+        if getattr(model, "_tabtune_finetuned", False):
+            model.model_ = None
+            model._tabtune_finetuned = False
+        model.fit(X_train, y_train)
+        inpriora_finetune(model, task=task, params=params, peft_config=peft_config)
+        logger.info("[TuningManager] Inpriora fine-tuning complete")
+        return model
+
+    def _finetune_nori(self, model, X_train, y_train, params=None, peft_config=None,
+                       task="regression"):
+        """Validated episodic fine-tuning for Nori (regression only), optionally with LoRA.
+
+        Fits the estimator (loads the pinned checkpoint and builds the ensemble
+        views), runs ``tabtune.models.nori.tabtune_support.finetune`` (pinball
+        loss over the 999 quantile levels) and leaves the outcome on
+        ``model.finetune_report_``. A second fine-tune of the same estimator
+        starts again from the checkpoint.
+        """
+        from ..models.nori.tabtune_support import finetune as nori_finetune
+
+        logger.info("[TuningManager] Starting Nori episodic fine-tuning (%s)", task)
+        if getattr(model, "_tabtune_finetuned", False):
+            model._predictor = None
+            model._tabtune_finetuned = False
+        model.fit(X_train, y_train)
+        nori_finetune(model, task=task, params=params, peft_config=peft_config)
+        logger.info("[TuningManager] Nori fine-tuning complete")
         return model
 
     def _finetune_tabpfnv35_native_classifier(self, model, X_train, y_train, params=None):

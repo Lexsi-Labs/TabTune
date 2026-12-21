@@ -1,0 +1,16 @@
+TabDPT (vendored in TabTune as tabtune/models/tabdpt)
+
+Copyright 2024-2026 The Toronto-Dominion Bank and/or its affiliates (Layer 6 AI).
+Source: https://github.com/layer6ai-labs/TabDPT-inference (tabdpt 1.3.2), licensed
+under the Apache License, Version 2.0 (see LICENSE in this directory).
+
+Model weights: https://huggingface.co/Layer6/TabDPT (tabdpt1_3.safetensors), released by
+Layer 6 under the Apache License, Version 2.0 (model card licence tag "apache-2.0" and the
+LICENSE file of the Hugging Face repository). TabTune does not redistribute the weights; they
+are downloaded from the Hugging Face Hub at a pinned revision on first use.
+
+Files modified by TabTune are listed in PROVENANCE.md; tabtune_support.py and __init__.py are
+TabTune's own (Apache-2.0, like TabTune).
+
+Paper: Ma et al., "TabDPT: Scaling Tabular Foundation Models on Real Data", NeurIPS 2025,
+https://arxiv.org/abs/2410.18164

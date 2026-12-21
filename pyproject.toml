@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tabtune"
-version = "0.2.4"
+version = "0.2.5"
 authors = [
   { name="Aditya Tanna", email="aditya.tanna@lexsi.ai" },
   { name="Pratinav Seth", email="pratinav.seth@lexsi.ai" },
@@ -56,7 +56,8 @@ dependencies = [
     "sentence-transformers>=2.0.0,<3.0.0",
     "huggingface_hub>=0.10.0",
     "einops>=0.6.0",
-    "pydantic>=1.8.0,<3.0.0",
+    "pydantic>=2.0.0,<3.0.0",
+    "requests>=2.28",
     "pydantic_settings>=2.0.0",
     "safetensors>=0.2.2",
     # Required by the vendored TabPFN v3.5 tree: its text and datetime
@@ -99,6 +100,8 @@ dev = [
     "black>=23.0.0",
     "isort>=5.12.0",
     "pre-commit>=3.0.0",
+    "pytest-timeout>=2.2",
+    "polars>=0.20",
 ]
 docs = [
     "mkdocs>=1.5.0",
@@ -151,8 +154,16 @@ toto2 = [
 ]
 
 
+# Feature-module extras. Each module degrades gracefully (clear ImportError with
+# the install hint) when its extra is missing.
+explain = [
+    "shapiq>=1.1",
+]
+survival = [
+    "scikit-survival>=0.23",
+]
 all = [
-    "tabtune[interactive,causal,distillation,serving,docs]",
+    "tabtune[interactive,causal,distillation,serving,docs,explain]",
 ]
 
 [project.scripts]
@@ -187,30 +198,64 @@ addopts = [
     "--strict-markers",
 ]
 markers = [
-    "slow: tests that take more than a few seconds",
-    "gpu: tests that require a CUDA device",
-    "weights: tests that download model weights",
-    "integration: end-to-end tests across modules",
-    "unit: fast, dependency-free unit tests",
-    "time_series: tests of the time series pipeline, schema and registry",
-    "model_chronos: tests of the Chronos time series adapters",
-    "model_timesfm: tests of the TimesFM time series adapter",
-    "model_toto: tests of the Toto time series adapter",
-    "model_kumo: tests of the NVIDIA Kumo Tabular integration",
-    "model_limixv2: tests of the LimiX-2 integration",
-    "model_tababax: tests of the TabAbax integration",
-    "model_timestral: tests of the Timestral adapter",
-    "model_t0: tests of the T0 adapter",
-    "episodic_finetune: tests of the validated episodic fine-tuning driver",
-    "calibration: tests for calibration functionality",
-    "fairness: tests for fairness evaluation functionality",
-    "finetuning: tests for model fine-tuning",
-    "leaderboard: tests for leaderboard functionality",
-    "model_exaone: tests for EXAONE model functionality",
-    "model_iltm: tests for ILTM model functionality",
-    "model_tabfm: tests for TabFM model functionality",
-    "model_xrfm: tests for XRFM model functionality",
-    "requires_gpu: tests that require a GPU",
+    "slow: marks tests as slow (deselect with -m 'not slow')",
+    "integration: marks tests as integration tests",
+    "unit: marks tests as unit tests",
+    "requires_gpu: marks tests that require GPU (deselect with -m 'not requires_gpu')",
+    "model_tabpfn: marks tests specific to TabPFN model",
+    "model_tabicl: marks tests specific to TabICL model",
+    "model_mitra: marks tests specific to Mitra model",
+    "model_contexttab: marks tests specific to ContextTab model",
+    "model_tabdpt: marks tests specific to TabDPT model",
+    "model_orion_msp: marks tests specific to OrionMSP model",
+    "model_orion_bix: marks tests specific to OrionBix model",
+    "model_tabfm: marks tests specific to the TabFM (Google) model",
+    "model_exaone: marks tests specific to the EXAONE Tabular (LG AI Research) model",
+    "model_xrfm: marks tests specific to the xRFM (Recursive Feature Machine) model",
+    "model_iltm: marks tests specific to the iLTM (Integrated Large Tabular Model) model",
+    "finetuning: marks tests as fine-tuning tests",
+    "calibration: marks tests as calibration evaluation tests",
+    "fairness: marks tests as fairness evaluation tests",
+    "checkpoint: marks tests as checkpoint save/load tests",
+    "requires_weights: marks tests that download model weights",
+    "weights: alias for requires_weights, used by CI selectors",
+    "gpu: alias for requires_gpu, used by CI selectors",
+    "model_limix: marks tests specific to the LimiX model",
+    "model_orionmsp_v15: marks tests specific to the OrionMSP v1.5 model",
+    "registry: marks tests of the model registry",
+    "config: marks tests of the typed configuration layer",
+    "caching: marks tests of the prediction cache",
+    "evaluation: marks tests of splits, metrics and shift reporting",
+    "leaderboard: marks tests of the leaderboard",
+    "time_series: marks tests of the time series pipeline, schema and registry",
+    "model_chronos: marks tests of the Chronos time series adapter",
+    "model_chronos3: marks tests of the Chronos-3 time series adapter",
+    "model_timesfm: marks tests of the TimesFM time series adapter",
+    "model_toto: marks tests of the Toto time series adapter",
+    "model_kumo: marks tests of the NVIDIA Kumo Tabular integration",
+    "model_limixv2: marks tests of the LimiX-2 integration",
+    "model_tababax: marks tests of the TabAbax integration",
+    "model_lightpfn: marks tests of the LightPFN integration",
+    "model_predictlm: marks tests of the PredictLM integration",
+    "model_inpriora: marks tests of the Inpriora integration",
+    "model_causilo15: marks tests of the Causilo 1.5 integration",
+    "model_nori: marks tests of the Nori integration",
+    "model_firepfn: marks tests of the FirePFN integration",
+    "model_timestral: marks tests of the Timestral adapter",
+    "model_t0: marks tests of the T0 adapter",
+    "model_chakrats: marks tests of the ChakraTS adapter",
+    "episodic_finetune: marks tests of the validated episodic fine-tuning driver",
+    "adapters: tests of the adapter layer (ContextView, plugins)",
+    "sklearn_api: sklearn-compliance tests of TabTuneClassifier/Regressor",
+    "explain: tests of tabtune.explain",
+    "scale: tests of the tabtune.scale engine (plans, strategies, memory, streaming)",
+    "tasks: tests of task reductions (multilabel, ordinal, ...)",
+    "survival: tests of survival reductions and metrics",
+    "benchmarking: tests of benchmark protocols and aggregation",
+    "cli: tests of the tabtune CLI",
+    "optional_extra: tests that need an optional extra (skipped if missing)",
+    "tiny_model: tests using tiny random-weight transformer checkpoints",
+    "timeseries_extras: tests of the time series extras",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning:pythonjsonlogger.*",

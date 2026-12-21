@@ -961,7 +961,7 @@ def fine_tune_main_network(
                     logger.warning("Early return: finetuning budget nearly exhausted.")
                     break
 
-            step_t0 = time.time()                 # NEW
+            step_t0 = time.time()
 
             inputs, targets = inputs.to(device), targets.to(device)
             optimizer.zero_grad()

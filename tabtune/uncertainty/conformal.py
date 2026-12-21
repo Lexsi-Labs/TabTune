@@ -55,7 +55,7 @@ def _conformal_quantile(scores: np.ndarray, alpha: float) -> float:
     split-conformal coverage theorem, not an interpolated one. When
     :math:`k > n` (too few calibration points for the requested ``alpha``) the
     threshold is ``+inf`` and prediction sets become maximal; that is the
-    honest answer, and it is logged.
+    only valid answer, and it is logged.
     """
     scores = np.asarray(scores, dtype=float)
     n = scores.shape[0]
@@ -360,18 +360,29 @@ class ConformalClassifier:
                 f"predict_proba returned {proba.shape[1]} columns but "
                 f"calibration saw {len(self.classes_)}."
             )
+        return self._sets(proba, self.q_hat_)
+
+    def _sets(self, proba: np.ndarray, q_hat: Any) -> np.ndarray:
+        """Sets for threshold ``q_hat`` (a scalar, or one value per row)."""
+        q = np.asarray(q_hat, dtype=float)
+        if q.ndim == 1:
+            q = q[:, None]
         if self.method == "lac":
-            # score(x, y) = 1 - p_y <= q_hat  <=>  p_y >= 1 - q_hat
-            return proba >= (1.0 - self.q_hat_)
+            # score(x, y) = 1 - p_y <= q_hat. Compare the score exactly as it was
+            # computed at calibration: the algebraically equal ``p_y >= 1 - q_hat``
+            # rounds differently (1 - (1 - p) != p for ~20% of doubles) and dropped
+            # test labels tied with the threshold, which breaks coverage when
+            # probabilities take few distinct values.
+            return (1.0 - proba) <= q
 
         order = np.argsort(-proba, axis=1)
         sorted_proba = np.take_along_axis(proba, order, axis=1)
         cumulative = np.cumsum(sorted_proba, axis=1)
         if self.randomized:
             u = self._rng.uniform(size=(proba.shape[0], 1))
-            include_sorted = (cumulative - u * sorted_proba) <= self.q_hat_
+            include_sorted = (cumulative - u * sorted_proba) <= q
         else:
-            include_sorted = cumulative <= self.q_hat_
+            include_sorted = cumulative <= q
             # Deterministic APS always keeps the top-ranked class: enlarging a
             # set can only raise coverage, and it keeps sets non-empty.
             include_sorted[:, 0] = True
@@ -420,7 +431,8 @@ class ConformalRegressor:
       and the band is widened (or tightened) by the conformal quantile. Interval
       widths adapt to the input, but the pipeline must expose
       ``predict_quantiles`` - among TabTune models the TabPFN regressor
-      family (v2 to v3.5-fast) and TabICLv2 do (see
+      family (v2 to v3.5-fast), TabICLv2, TabDPT, Nori, LightPFN, Causilo and
+      Causilo15 do (see
       :meth:`~tabtune.TabularPipeline.pipeline.TabularPipeline.predict_quantiles`).
 
     Args:
@@ -451,7 +463,7 @@ class ConformalRegressor:
             )
         if method == "cqr" and not hasattr(pipeline, "predict_quantiles"):
             raise ValueError(
-                f"method='cqr' needs a pipeline exposing predict_quantiles, and "
+                f"method={method!r} needs a pipeline exposing predict_quantiles, and "
                 f"{type(pipeline).__name__} does not. In TabTune the TabPFN "
                 f"regressor family and TabICLv2 support native quantiles; for "
                 f"any other model use method='absolute', which needs only predict()."
@@ -481,13 +493,7 @@ class ConformalRegressor:
             ``self``, calibrated.
         """
         _reject_training_frame(self.pipeline, X_cal, caller="ConformalRegressor.calibrate")
-        y = np.asarray(getattr(y_cal, "values", y_cal), dtype=float).ravel()
-        if self.method == "absolute":
-            predictions = np.asarray(self.pipeline.predict(X_cal), dtype=float).ravel()
-            scores = np.abs(y - predictions)
-        else:
-            lower, upper = self._quantile_band(X_cal)
-            scores = np.maximum(lower - y, y - upper)
+        scores = self._scores(X_cal, y_cal)
         self.n_cal_ = int(len(scores))
         self.q_hat_ = _conformal_quantile(scores, self.alpha)
         logger.info(
@@ -498,6 +504,23 @@ class ConformalRegressor:
             self.alpha,
         )
         return self
+
+    def _scores(self, X: Any, y_true: Any) -> np.ndarray:
+        """Nonconformity score of every row (shared with :class:`OnlineConformal`)."""
+        y = np.asarray(getattr(y_true, "values", y_true), dtype=float).ravel()
+        if self.method == "absolute":
+            predictions = np.asarray(self.pipeline.predict(X), dtype=float).ravel()
+            return np.abs(y - predictions)
+        lower, upper = self._quantile_band(X)
+        return np.maximum(lower - y, y - upper)
+
+    def _interval(self, X: Any, q_hat: Any) -> tuple[np.ndarray, np.ndarray]:
+        """Interval for threshold ``q_hat`` (a scalar or one value per row)."""
+        if self.method == "absolute":
+            predictions = np.asarray(self.pipeline.predict(X), dtype=float).ravel()
+            return predictions - q_hat, predictions + q_hat
+        lower, upper = self._quantile_band(X)
+        return lower - q_hat, upper + q_hat
 
     def _require_calibrated(self) -> None:
         if self.q_hat_ is None:
@@ -520,11 +543,7 @@ class ConformalRegressor:
             RuntimeError: If called before :meth:`calibrate`.
         """
         self._require_calibrated()
-        if self.method == "absolute":
-            predictions = np.asarray(self.pipeline.predict(X), dtype=float).ravel()
-            return predictions - self.q_hat_, predictions + self.q_hat_
-        lower, upper = self._quantile_band(X)
-        return lower - self.q_hat_, upper + self.q_hat_
+        return self._interval(X, self.q_hat_)
 
     def coverage(self, X: Any, y: Any) -> dict[str, float]:
         """Measure empirical coverage and mean interval width on labelled data.

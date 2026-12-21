@@ -1,7 +1,7 @@
 """Quantile forecasts, interval coverage, and conformal calibration of the intervals.
 
 TabularTS-GBM's quantile models under-cover on these random walks; calibrate() rescales the
-intervals from backtest errors. Replace "TabularTS-GBM" with "Chronos2" for native quantiles.
+intervals from backtest errors. Replace "TabularTS-GBM" with "Chronos2" or "Chronos3" for native quantiles.
 """
 
 
@@ -47,7 +47,7 @@ for method in ("cqr", "absolute", "signed"):
     report(method)
 
 logger.info("\n" + "=" * 80)
-logger.info("📊 Calibration Comparison")
+logger.info("Calibration Comparison")
 logger.info("=" * 80)
 for label, coverage, wql, width in results:
     logger.info(f"   {label:<10} coverage_90={coverage:.3f}  wql={wql:.4f}  width={width:.2f}")

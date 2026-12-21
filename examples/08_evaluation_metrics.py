@@ -2,7 +2,7 @@
 Example 8: Advanced Evaluation - Fairness and Calibration
 =========================================================
 
-This example demonstrates TabTune's comprehensive evaluation capabilities:
+This example shows TabTune's evaluation tools:
 - Calibration metrics (Brier score, calibration curves)
 - Fairness evaluation with sensitive features
 - Demographic parity and equalized odds
@@ -59,7 +59,7 @@ logger = logging.getLogger('tabtune')
 logger.info("="*80)
 logger.info("EXAMPLE 8: Advanced Evaluation - Fairness and Calibration")
 logger.info("="*80)
-logger.info("\n📊 Loading German Credit Dataset (OpenML ID: 31)...")
+logger.info("\nLoading German Credit Dataset (OpenML ID: 31)...")
 logger.info("   Industry: Finance")
 logger.info("   Task: Predict credit risk (good/bad credit)")
 logger.info("   Note: Contains demographic features for fairness analysis")
@@ -75,14 +75,14 @@ try:
     if not isinstance(y, pd.Series):
         y = pd.Series(y, name='target')
     
-    logger.info(f"✅ Successfully loaded dataset: {dataset.name}")
+    logger.info(f"Successfully loaded dataset: {dataset.name}")
     logger.info(f"   - Features: {X.shape[1]}")
     logger.info(f"   - Samples: {X.shape[0]}")
     logger.info(f"   - Target classes: {len(np.unique(y))}")
     logger.info(f"   - Target distribution: {dict(y.value_counts())}")
     
     # Check for potential sensitive features (common in credit datasets)
-    logger.info("\n🔍 Checking for potential sensitive features...")
+    logger.info("\nChecking for potential sensitive features...")
     potential_sensitive = [col for col in X.columns if any(
         keyword in col.lower() for keyword in ['age', 'sex', 'gender', 'race', 'ethnicity']
     )]
@@ -92,20 +92,20 @@ try:
         logger.info("   No obvious sensitive features found - will create synthetic one for demo")
     
 except Exception as e:
-    logger.error(f"❌ Failed to load OpenML dataset: {e}")
+    logger.error(f"Failed to load OpenML dataset: {e}")
     logger.info("Falling back to sklearn breast cancer dataset...")
     from sklearn.datasets import load_breast_cancer
     data = load_breast_cancer()
     X = pd.DataFrame(data.data, columns=data.feature_names)
     y = pd.Series(data.target, name='target')
-    logger.info("✅ Loaded fallback dataset")
+    logger.info("Loaded fallback dataset")
 
 # Split data
 X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=0.25, random_state=42, stratify=y
 )
 
-logger.info(f"\n📊 Data split: {X_train.shape[0]} train, {X_test.shape[0]} test samples")
+logger.info(f"\nData split: {X_train.shape[0]} train, {X_test.shape[0]} test samples")
 
 # ============================================================================
 # PREPARATION: Create Sensitive Feature for Fairness Analysis
@@ -113,7 +113,7 @@ logger.info(f"\n📊 Data split: {X_train.shape[0]} train, {X_test.shape[0]} tes
 
 # If no obvious sensitive feature exists, create a synthetic one based on a feature
 # This is for demonstration purposes - in real scenarios, use actual demographic data
-logger.info("\n📝 Preparing sensitive feature for fairness analysis...")
+logger.info("\nPreparing sensitive feature for fairness analysis...")
 if 'age' in X.columns or 'A1' in X.columns:
     # Use age or first feature as basis for sensitive attribute
     feature_name = 'age' if 'age' in X.columns else X.columns[0]
@@ -138,12 +138,12 @@ logger.info(f"   Sensitive feature distribution: {dict(sensitive_feature.value_c
 logger.info("\n" + "="*80)
 logger.info("DEMONSTRATION 1: Standard Evaluation Metrics")
 logger.info("="*80)
-logger.info("\n📝 Standard metrics focus on overall performance:")
+logger.info("\nStandard metrics focus on overall performance:")
 logger.info("   - Accuracy, F1-score, ROC-AUC")
 logger.info("   - Don't consider fairness or calibration\n")
 
 # Train a model
-logger.info("🔄 Training model for evaluation...")
+logger.info("Training model for evaluation...")
 pipeline = TabularPipeline(
     model_name='TabICL',
     task_type='classification',
@@ -155,11 +155,11 @@ pipeline = TabularPipeline(
 pipeline.fit(X_train, y_train)
 
 # Standard evaluation
-logger.info("\n📊 Standard Evaluation Metrics:")
+logger.info("\nStandard Evaluation Metrics:")
 standard_metrics = pipeline.evaluate(X_test, y_test)
-logger.info(f"   ✅ Accuracy: {standard_metrics.get('accuracy', 0):.4f}")
-logger.info(f"   ✅ F1-Score: {standard_metrics.get('f1_score', 0):.4f}")
-logger.info(f"   ✅ ROC-AUC: {standard_metrics.get('roc_auc_score', 0):.4f}")
+logger.info(f"   Accuracy: {standard_metrics.get('accuracy', 0):.4f}")
+logger.info(f"   F1-Score: {standard_metrics.get('f1_score', 0):.4f}")
+logger.info(f"   ROC-AUC: {standard_metrics.get('roc_auc_score', 0):.4f}")
 
 # ============================================================================
 # DEMONSTRATION 2: Calibration Evaluation
@@ -168,12 +168,12 @@ logger.info(f"   ✅ ROC-AUC: {standard_metrics.get('roc_auc_score', 0):.4f}")
 logger.info("\n" + "="*80)
 logger.info("DEMONSTRATION 2: Calibration Metrics")
 logger.info("="*80)
-logger.info("\n📝 Calibration measures probability reliability:")
+logger.info("\nCalibration measures probability reliability:")
 logger.info("   - Well-calibrated: predicted probability matches actual probability")
 logger.info("   - Important for: risk assessment, decision-making")
 logger.info("   - Metrics: Brier score (lower is better), calibration curves\n")
 
-logger.info("📊 Evaluating Model Calibration...")
+logger.info("Evaluating Model Calibration...")
 logger.info("   This measures how well predicted probabilities match actual probabilities")
 
 try:
@@ -183,7 +183,7 @@ try:
         output_format='rich'
     )
     
-    logger.info("\n✅ Calibration Metrics:")
+    logger.info("\nCalibration Metrics:")
     logger.info(f"   Brier Score: {calibration_metrics.get('brier_score_loss', 'N/A')}")
     logger.info("   (Lower Brier score = better calibration)")
     
@@ -191,7 +191,7 @@ try:
         logger.info(f"   Expected Calibration Error: {calibration_metrics.get('expected_calibration_error', 'N/A')}")
     
 except Exception as e:
-    logger.warning(f"⚠️  Calibration evaluation encountered an issue: {e}")
+    logger.warning(f"Calibration evaluation encountered an issue: {e}")
     logger.info("   (This may be due to dataset characteristics)")
 
 # ============================================================================
@@ -201,13 +201,13 @@ except Exception as e:
 logger.info("\n" + "="*80)
 logger.info("DEMONSTRATION 3: Fairness Metrics")
 logger.info("="*80)
-logger.info("\n📝 Fairness metrics evaluate model behavior across groups:")
+logger.info("\nFairness metrics evaluate model behavior across groups:")
 logger.info("   - Demographic Parity: Equal positive rate across groups")
 logger.info("   - Equalized Odds: Equal TPR and FPR across groups")
 logger.info("   - Equal Opportunity: Equal TPR across groups")
 logger.info("   - Important for: Responsible AI, avoiding discrimination\n")
 
-logger.info(f"📊 Evaluating Fairness with respect to: {sensitive_feature.name}")
+logger.info(f"Evaluating Fairness with respect to: {sensitive_feature.name}")
 logger.info("   This analyzes if the model behaves differently across groups")
 
 try:
@@ -217,7 +217,7 @@ try:
         output_format='rich'
     )
     
-    logger.info("\n✅ Fairness Metrics:")
+    logger.info("\nFairness Metrics:")
     
     if 'demographic_parity_difference' in fairness_metrics:
         dp_diff = fairness_metrics['demographic_parity_difference']
@@ -242,7 +242,7 @@ try:
             logger.info(f"      Group {group}: Accuracy = {acc:.4f}")
     
 except Exception as e:
-    logger.warning(f"⚠️  Fairness evaluation encountered an issue: {e}")
+    logger.warning(f"Fairness evaluation encountered an issue: {e}")
     logger.info("   (This may be due to dataset characteristics or group sizes)")
 
 # ============================================================================
@@ -250,15 +250,15 @@ except Exception as e:
 # ============================================================================
 
 logger.info("\n" + "="*80)
-logger.info("DEMONSTRATION 4: Comprehensive Evaluation Summary")
+logger.info("DEMONSTRATION 4: Evaluation Summary")
 logger.info("="*80)
-logger.info("\n📝 Best Practice: Use all three evaluation types:")
+logger.info("\nBest Practice: Use all three evaluation types:")
 logger.info("   1. Standard metrics: Overall performance")
 logger.info("   2. Calibration: Probability reliability")
 logger.info("   3. Fairness: Behavior across groups\n")
 
-logger.info("✅ Evaluation Complete")
-logger.info("\n📊 Summary:")
+logger.info("Evaluation Complete")
+logger.info("\nSummary:")
 logger.info("   Standard Metrics:")
 logger.info(f"      Accuracy: {standard_metrics.get('accuracy', 0):.4f}")
 logger.info(f"      F1-Score: {standard_metrics.get('f1_score', 0):.4f}")
@@ -284,13 +284,13 @@ logger.info("      (See fairness metrics above)")
 logger.info("\n" + "="*80)
 logger.info("SUMMARY: Evaluation Best Practices")
 logger.info("="*80)
-logger.info("\n✨ Key Takeaways:")
+logger.info("\nKey Takeaways:")
 logger.info("   1. Standard Metrics: Important for overall performance")
 logger.info("   2. Calibration: Critical when probabilities matter")
 logger.info("   3. Fairness: Essential for responsible AI deployment")
-logger.info("   4. Combined Evaluation: Use all three for comprehensive assessment")
+logger.info("   4. Combined Evaluation: Use all three together")
 
-logger.info("\n💡 When to Use Each:")
+logger.info("\nWhen to Use Each:")
 logger.info("\n   Standard Metrics (.evaluate()):")
 logger.info("      - Initial model assessment")
 logger.info("      - Comparing different models")
@@ -305,12 +305,12 @@ logger.info("      - Models affecting people")
 logger.info("      - Compliance with regulations")
 logger.info("      - Ethical AI considerations")
 
-logger.info("\n⚠️  Important Notes:")
+logger.info("\nImportant Notes:")
 logger.info("   - Fairness evaluation requires sensitive features")
 logger.info("   - Calibration needs sufficient samples per bin")
 logger.info("   - Balance performance with fairness considerations")
 logger.info("   - Document evaluation methodology")
 
 logger.info("\n" + "="*80)
-logger.info("✅ Example 8 Complete: Fairness and Calibration Demonstration")
+logger.info("Example 8 Complete: Fairness and Calibration Demonstration")
 logger.info("="*80)

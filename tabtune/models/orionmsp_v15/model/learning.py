@@ -310,8 +310,8 @@ class ICLearning(nn.Module):
         return_logits: bool = False,
         softmax_temperature: float = 0.9,
         auto_batch: bool = True,
-        n_classes: int | None = None,                 # <--- NEW
-        class_indices: torch.Tensor | None = None,    # <--- NEW, 1D LongTensor of columns to keep
+        n_classes: int | None = None,
+        class_indices: torch.Tensor | None = None,  # 1D LongTensor of columns to keep
     ) -> Tensor:
         train_size = y_train.shape[1]
 
@@ -457,8 +457,8 @@ class ICLearning(nn.Module):
         return_logits: bool = True,
         softmax_temperature: float = 0.9,
         mgr_config: MgrConfig | None = None,
-        n_classes: int | None = None,                 # <--- NEW
-        class_indices: torch.Tensor | None = None,    # <--- NEW
+        n_classes: int | None = None,
+        class_indices: torch.Tensor | None = None,
     ) -> Tensor:
         if mgr_config is None:
             mgr_config = MgrConfig(
@@ -532,8 +532,8 @@ class ICLearning(nn.Module):
         return_logits: bool = True,
         softmax_temperature: float = 0.9,
         mgr_config: MgrConfig | None = None,
-        n_classes: int | None = None,                # <--- NEW
-        class_indices: torch.Tensor | None = None,   # <--- NEW
+        n_classes: int | None = None,
+        class_indices: torch.Tensor | None = None,
     ) -> Tensor:
         if self.training:
             train_size = y_train.shape[1]
@@ -544,7 +544,7 @@ class ICLearning(nn.Module):
                 return_logits=return_logits,
                 softmax_temperature=softmax_temperature,
                 mgr_config=mgr_config,
-                n_classes=n_classes,                 # <--- NEW
-                class_indices=class_indices,         # <--- NEW
+                n_classes=n_classes,
+                class_indices=class_indices,
             )
         return out

@@ -1,4 +1,8 @@
-"""Causilo wiring, and the fine-tuning path TabTune adds on top of it.
+"""Causilo (1.0) wiring, and the fine-tuning path TabTune adds on top of it.
+
+Since TabTune 0.2.5 the 1.0 network is the ``v1_0`` runtime of the vendored
+causilo 1.5.1 package, and fine-tuning runs through TabTune's validated
+episodic driver (``tabtune._internal.episodic_finetune``).
 
 The fine-tuning tests build a tiny randomly-initialised Causilo network instead
 of downloading the real checkpoint, so gradient flow is verified without weights
@@ -15,15 +19,17 @@ from tabtune.registry import get_model_spec, list_model_names
 
 torch = pytest.importorskip("torch")
 
-from tabtune.models.causilo.execution.runner import ModelRunner  # noqa: E402
-from tabtune.models.causilo.model import Model, ModelConfig  # noqa: E402
 from tabtune.models.causilo.tabtune_support import (  # noqa: E402
+    CAUSILO_LORA_EXCLUDE,
     CAUSILO_LORA_TARGETS,
     CausiloTabTuneClassifier,
     CausiloTabTuneRegressor,
-    iter_episodes,
+    ensemble_views,
+    episode_loss,
     torch_module,
 )
+from tabtune.models.causilo.v1_0.execution.runner import ModelRunner  # noqa: E402
+from tabtune.models.causilo.v1_0.model import Model, ModelConfig  # noqa: E402
 
 
 def tiny_model(task: str = "classification", outputs: int = 10, seed: int = 0) -> Model:
@@ -75,8 +81,9 @@ class TestRegistry:
 
 class TestWiring:
     def test_preprocessor_registered(self) -> None:
-        from tabtune.Dataprocess.data_processor import DataProcessor
         import inspect
+
+        from tabtune.Dataprocess.data_processor import DataProcessor
 
         source = inspect.getsource(DataProcessor)
         assert "'causilo_special': CausiloPreprocessor" in source
@@ -113,8 +120,8 @@ class TestWiring:
         """Attention reads the packed weight; a plain wrapper would do nothing."""
         import inspect
 
+        from tabtune.models.causilo.v1_0.nn.layers import attention
         from tabtune.TuningManager.peft_utils import MODEL_LORA_TARGETS
-        from tabtune.models.causilo.nn.layers import attention
 
         source = inspect.getsource(attention.Attention)
         assert "self.projection.weight[" in source
@@ -123,7 +130,6 @@ class TestWiring:
     def test_every_projection_adapter_actually_changes_the_output(self) -> None:
         """The regression test for the no-op: each adapter must matter."""
         from tabtune.TuningManager.peft_utils import LoRALinear, apply_tabular_lora
-        from tabtune.models.causilo.execution.runner import ModelRunner
 
         model = tiny_model("classification", outputs=4, seed=0)
         model.eval()
@@ -147,6 +153,16 @@ class TestWiring:
                 module.lora_B.weight.zero_()
         assert dead == [], f"adapters with no effect: {dead}"
 
+    def test_label_embeddings_are_not_adapted(self) -> None:
+        """``projection`` also names the target embeddings; those stay frozen."""
+        from tabtune.TuningManager.peft_utils import LoRALinear, apply_tabular_lora
+
+        model = tiny_model("classification", outputs=4)
+        apply_tabular_lora("Causilo", model, {"r": 4, "lora_alpha": 8})
+        wrapped = [n for n, m in model.named_modules() if isinstance(m, LoRALinear)]
+        assert wrapped
+        assert not [n for n in wrapped if any(token in n for token in CAUSILO_LORA_EXCLUDE)]
+
     def test_estimators_accept_tabtune_kwargs(self) -> None:
         clf = CausiloTabTuneClassifier(device="cpu", n_estimators=2, tuning_strategy="finetune")
         assert clf.tuning_strategy == "finetune" and clf.n_estimators == 2
@@ -167,7 +183,7 @@ class TestDifferentiablePath:
         # refuses to track.
         import inspect
 
-        from tabtune.models.causilo import engine
+        from tabtune.models.causilo.v1_0 import engine
 
         assert "torch.inference_mode()" in inspect.getsource(engine)
 
@@ -183,51 +199,38 @@ class TestDifferentiablePath:
         torch.nn.functional.cross_entropy(logits[0], torch.randint(0, 10, (12,))).backward()
         assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in model.parameters())
 
-    def test_episodes_split_support_from_query(self) -> None:
-        features = np.random.default_rng(0).normal(size=(80, 6))
-        targets = np.random.default_rng(1).integers(0, 3, 80).astype(float)
-        episodes = list(iter_episodes(
-            features, targets, device=torch.device("cpu"), n_episodes=3,
-            support_size=35, query_size=15, rng=np.random.default_rng(2),
-        ))
-        assert len(episodes) == 3
-        for episode in episodes:
-            assert episode.table.shape[1] == episode.n_context + len(episode.query_targets)
-            assert episode.context_targets.shape == (1, episode.n_context)
-            assert 0 < episode.n_context < episode.table.shape[1]
-
-    def test_episodes_are_reproducible_from_the_seed(self) -> None:
-        features = np.random.default_rng(0).normal(size=(60, 4))
-        targets = np.zeros(60)
-        def build():
-            return [e.table.clone() for e in iter_episodes(
-                features, targets, device=torch.device("cpu"), n_episodes=2,
-                support_size=24, query_size=16, rng=np.random.default_rng(7))]
-        for a, b in zip(build(), build()):
-            torch.testing.assert_close(a, b)
-
     @pytest.mark.parametrize("task", ["classification", "regression"])
-    def test_episode_loss_is_finite_and_differentiable(self, task: str) -> None:
-        from tabtune.models.causilo.tabtune_support import _episode_loss
-
-        logits = torch.randn(12, 10, requires_grad=True)
-        targets = (
-            torch.randint(0, 10, (12,)).float() if task == "classification"
-            else torch.randn(12)
-        )
-        loss = _episode_loss(logits, targets, task, 10)
+    def test_episode_loss_is_finite_and_differentiable(self, monkeypatch, table, task: str) -> None:
+        stub_checkpoint(monkeypatch, task=task)
+        X, y = table
+        estimator = (CausiloTabTuneClassifier if task == "classification" else CausiloTabTuneRegressor)(
+            device="cpu", n_estimators=2, random_state=0,
+        ).fit(X, y if task == "classification" else X.f0 * 2.0)
+        model = torch_module(estimator)
+        features, targets, classes = ensemble_views(estimator)[0]
+        model.train()
+        try:
+            loss = episode_loss(model, "1.0", features, targets, classes, np.arange(100), np.arange(100, 140),
+                                task, torch.device("cpu"))
+        finally:
+            model.eval()
         assert torch.isfinite(loss)
         loss.backward()
-        assert logits.grad is not None
+        assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in model.parameters())
 
-    def test_out_of_range_labels_are_clamped_not_crashed(self) -> None:
-        # ECOC can hand the head a label id at the capacity boundary; the loss
-        # must not raise on it.
-        from tabtune.models.causilo.tabtune_support import _episode_loss
-
-        logits = torch.randn(4, 10)
-        loss = _episode_loss(logits, torch.tensor([0.0, 9.0, 25.0, -3.0]), "classification", 10)
-        assert torch.isfinite(loss)
+    def test_ecoc_views_keep_labels_inside_the_head(self, monkeypatch) -> None:
+        # Above ten classes every view is one output-code dataset; its labels
+        # must be ids the ten-slot head actually has.
+        stub_checkpoint(monkeypatch)
+        rng = np.random.default_rng(0)
+        X = pd.DataFrame(rng.normal(size=(130, 4)), columns=list("abcd"))
+        y = np.arange(130) % 13
+        clf = CausiloTabTuneClassifier(device="cpu", n_estimators=2, random_state=0).fit(X, y)
+        views = ensemble_views(clf)
+        assert views
+        for features, targets, classes in views:
+            assert features.shape[0] == len(targets) == 130
+            assert 0 <= targets.min() and targets.max() < classes <= 10
 
 
 def stub_checkpoint(monkeypatch, task: str = "classification", seed: int = 0) -> Model:
@@ -238,10 +241,10 @@ def stub_checkpoint(monkeypatch, task: str = "classification", seed: int = 0) ->
     skips that step holds raw memory on the order of 1e36 and every downstream
     number becomes NaN, so the stub initialises every parameter itself.
     """
-    from tabtune.models.causilo import checkpoints
+    from tabtune.models.causilo.v1_0 import checkpoints
 
     model = tiny_model(task=task, seed=seed).eval()
-    monkeypatch.setattr(checkpoints, "load_pretrained_model", lambda _task: model)
+    monkeypatch.setattr(checkpoints, "load_model", lambda _task, _source, **_: (model, None))
     return model
 
 
@@ -290,27 +293,46 @@ class TestEndToEnd:
 
         from tabtune.models.causilo.tabtune_support import finetune
 
+        # validation_fraction=0: train without model selection, so the weights
+        # must move (with validation the pretrained weights may be kept).
         finetune(clf, task="classification",
                  params={"epochs": 2, "steps_per_epoch": 3, "support_size": 45, "query_size": 19,
-                         "learning_rate": 1e-3})
+                         "learning_rate": 1e-3, "validation_fraction": 0.0})
+        assert clf.finetune_report_.kept == "final"
         after = dict(module.named_parameters())
         moved = [n for n in before if not torch.equal(before[n], after[n].detach())]
         assert len(moved) > len(before) // 2, "most weights should have moved"
         assert all(torch.isfinite(p).all() for p in after.values())
 
-    def test_finetune_clears_the_stale_context(self, monkeypatch, table) -> None:
+    def test_finetune_rebuilds_the_context_from_the_kept_weights(self, monkeypatch, table) -> None:
         stub_checkpoint(monkeypatch)
         X, y = table
         from tabtune.models.causilo.tabtune_support import finetune
 
         clf = CausiloTabTuneClassifier(device="cpu", n_estimators=2, random_state=0).fit(X, y)
         finetune(clf, task="classification",
-                 params={"epochs": 1, "steps_per_epoch": 1, "support_size": 34, "query_size": 14})
-        # The fitted caches came from the pre-fine-tuning weights; predicting
-        # through them would mix two models.
-        assert clf._engine.state is None
+                 params={"epochs": 1, "steps_per_epoch": 1, "support_size": 34, "query_size": 14,
+                         "learning_rate": 1e-2, "validation_fraction": 0.0})
+        # The caches built before fine-tuning came from the old weights; the
+        # loop refits on the training frame, so predicting straight away and
+        # predicting after an explicit refit must agree.
+        assert clf._engine.state is not None
+        after_finetune = clf.predict_proba(X.iloc[:5])
         clf.fit(X, y)
-        assert clf.predict(X.iloc[:5]).shape == (5,)
+        np.testing.assert_allclose(clf.predict_proba(X.iloc[:5]), after_finetune, atol=1e-6)
+
+    def test_finetune_reports_its_outcome(self, monkeypatch, table) -> None:
+        stub_checkpoint(monkeypatch)
+        X, y = table
+        from tabtune.models.causilo.tabtune_support import finetune
+
+        clf = CausiloTabTuneClassifier(device="cpu", n_estimators=2, random_state=0).fit(X, y)
+        finetune(clf, task="classification",
+                 params={"epochs": 2, "steps_per_epoch": 2, "support_size": 45, "query_size": 19})
+        report = clf.finetune_report_
+        assert report.model == "Causilo" and report.n_val > 0
+        assert report.kept in ("fine-tuned", "pretrained")
+        assert "Causilo" in report.summary()
 
     def test_peft_trains_adapters_and_freezes_the_base(self, monkeypatch, table) -> None:
         stub_checkpoint(monkeypatch, seed=1)
@@ -323,7 +345,7 @@ class TestEndToEnd:
 
         finetune(clf, task="classification",
                  params={"epochs": 1, "steps_per_epoch": 2, "support_size": 45, "query_size": 19,
-                         "learning_rate": 1e-3},
+                         "learning_rate": 1e-3, "validation_fraction": 0.0},
                  peft_config={"r": 4, "alpha": 8, "dropout": 0.0})
 
         adapters = [n for n, _ in module.named_parameters() if "lora" in n.lower()]
@@ -353,14 +375,14 @@ class TestPipelineEndToEnd:
 
     @pytest.fixture(autouse=True)
     def _weights(self, monkeypatch):
-        from tabtune.models.causilo import checkpoints
+        from tabtune.models.causilo.v1_0 import checkpoints
 
         models = {
             task: tiny_model(task=task, seed=0).eval()
             for task in ("classification", "regression")
         }
         monkeypatch.setattr(
-            checkpoints, "load_pretrained_model", lambda task: models[task]
+            checkpoints, "load_model", lambda task, _source, **_: (models[task], None)
         )
 
     @staticmethod
@@ -413,41 +435,39 @@ class TestPipelineEndToEnd:
         assert np.isfinite(np.asarray(predictions, dtype=float)).all()
 
 
-import tabtune.models.causilo.tabtune_support as _support
+import tabtune.models.causilo.tabtune_support as _support  # noqa: E402
+from tabtune._internal.episodic_finetune import EpisodicConfig  # noqa: E402
+
+
+def _resolve(params):
+    """What the Causilo loop hands the episodic driver."""
+    return EpisodicConfig.from_params(_support._legacy_params(params), defaults=_support.FINETUNE_DEFAULTS)
 
 
 class TestParameterVocabulary:
     """The loop speaks TabTune's episodic vocabulary; the old names still work."""
 
     def test_defaults_use_the_house_names(self) -> None:
-        import inspect
-
-        source = inspect.getsource(_support.finetune)
+        fields = set(EpisodicConfig.__dataclass_fields__)
+        assert set(_support.FINETUNE_DEFAULTS) <= fields
         for key in ("support_size", "query_size", "steps_per_epoch", "grad_clip", "seed"):
-            assert f'"{key}"' in source, key
+            assert key in fields, key
 
     def test_legacy_names_are_translated(self) -> None:
-        resolved = _support._normalise_params({
+        config = _resolve({
             "episodes_per_epoch": 5,
             "grad_clip_value": 0.5,
             "random_state": 3,
             "max_episode_rows": 100,
             "context_ratio": 0.8,
         })
-        assert resolved == {
-            "steps_per_epoch": 5, "grad_clip": 0.5, "seed": 3,
-            "support_size": 80, "query_size": 20,
-        }
+        assert (config.steps_per_epoch, config.grad_clip, config.seed) == (5, 0.5, 3)
+        assert (config.support_size, config.query_size) == (80, 20)
 
     def test_the_canonical_name_wins_when_both_are_given(self) -> None:
-        resolved = _support._normalise_params(
-            {"episodes_per_epoch": 5, "steps_per_epoch": 9}
-        )
-        assert resolved["steps_per_epoch"] == 9
+        assert _resolve({"episodes_per_epoch": 5, "steps_per_epoch": 9}).steps_per_epoch == 9
 
     def test_explicit_sizes_are_not_overwritten_by_a_legacy_row_cap(self) -> None:
-        resolved = _support._normalise_params(
-            {"max_episode_rows": 100, "support_size": 10}
-        )
-        assert resolved["support_size"] == 10
-        assert "query_size" not in resolved
+        config = _resolve({"max_episode_rows": 100, "support_size": 10})
+        assert config.support_size == 10
+        assert config.query_size == _support.FINETUNE_DEFAULTS["query_size"]

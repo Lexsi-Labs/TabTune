@@ -1,0 +1,9 @@
+Chronos-3 (chronos-forecasting 3.0.0)
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+The code in this directory is vendored from https://github.com/amazon-science/chronos-forecasting
+and is licensed under the Apache License, Version 2.0 (see LICENSE). The files TabTune changed
+carry a "TabTune vendoring note" at the top, and PROVENANCE.md lists every change.
+
+The released checkpoints (amazon/chronos-3-{tiny,mini,small,base,large} on Hugging Face) are
+Apache-2.0. Text steering loads Qwen/Qwen3-Embedding-0.6B (Apache-2.0) from Hugging Face.

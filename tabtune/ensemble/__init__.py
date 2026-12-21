@@ -12,6 +12,10 @@ Supports six ensemble strategies:
 5. **Cascade Stacking** — multi-level stack + GES final layer
 6. **Random-Init Ensemble** — deep ensembles via multiple random seeds
 
+Also exported: :func:`ensemble_diagnostics` (exact ambiguity decompositions of
+an ensemble's loss, a report utility) and :class:`QuantileAveraging`
+(experimental: LP-weighted averaging of quantile forecasts, array level).
+
 Quick Start
 -----------
 ::
@@ -38,6 +42,8 @@ from .strategies import (
     TemperatureScaledBlending,
     CascadeStackingEnsemble,
     RandomInitEnsemble,
+    QuantileAveraging,
+    ensemble_diagnostics,
     get_strategy,
     STRATEGY_MAP,
 )
@@ -50,6 +56,8 @@ __all__ = [
     "TemperatureScaledBlending",
     "CascadeStackingEnsemble",
     "RandomInitEnsemble",
+    "QuantileAveraging",
+    "ensemble_diagnostics",
     "get_strategy",
     "STRATEGY_MAP",
 ]

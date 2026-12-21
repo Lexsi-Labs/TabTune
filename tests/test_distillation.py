@@ -5,9 +5,9 @@ Core:      1-5   (cls MLP, cls LGBM, multi-teacher, regression, save/load)
 Advanced:  6-10  (pre-fitted, augmentation, adaptive-T, CV-distill, calibration)
 Deploy:    11-13 (ONNX export, quantization, benchmark)
 Analysis:  14    (profiler report)
-New:       15-16 (XGBoost, CatBoost students)
-New:       17-18 (NaN inputs, very small dataset)
-New:       19-21 (alpha ablation, soft-label cache reuse, temperature effect)
+Students:  15-16 (XGBoost, CatBoost students)
+Edge:      17-18 (NaN inputs, very small dataset)
+Behaviour: 19-21 (alpha ablation, soft-label cache reuse, temperature effect)
 
 Usage:
     python test_distillation.py
@@ -146,7 +146,7 @@ def test_14():
     with tempfile.NamedTemporaryFile(suffix=".json",delete=False) as f: path=f.name
     p.save_report(r,path); os.unlink(path); return r
 
-# ── NEW: STUDENT COVERAGE ─────────────────────────────────────────────────────
+# ── STUDENT COVERAGE ─────────────────────────────────────────────────────────
 def test_15():
     sep("TEST 15: TabPFN → XGBoost (Classification)")
     # TabDistiller implements 'mlp' and 'lgbm' students only -- 'xgb' has no
@@ -166,7 +166,7 @@ def test_16():
     d=TabDistiller(teachers="TabPFN",student="catboost",task_type="classification")
     d.fit(Xtr,ytr); r=d.compare(Xte,yte); print(f"  ✅ acc={r.get('student_accuracy', r)}"); return r
 
-# ── NEW: EDGE CASES ───────────────────────────────────────────────────────────
+# ── EDGE CASES ───────────────────────────────────────────────────────────────
 def test_17():
     sep("TEST 17: NaN Inputs")
     Xtr,Xte,ytr,yte=mc(800,10,2)
@@ -182,7 +182,7 @@ def test_18():
     d=TabDistiller(teachers="TabPFN",student="mlp",task_type="classification",student_params={"epochs":20,"patience":5})
     d.fit(Xtr,ytr); r=d.evaluate(Xte,yte); print(f"  ✅ acc={r['accuracy']} (n=50)"); return r
 
-# ── NEW: DISTILLATION CORRECTNESS ─────────────────────────────────────────────
+# ── DISTILLATION CORRECTNESS ─────────────────────────────────────────────────
 def test_19():
     sep("TEST 19: Alpha Ablation (alpha=0.0 vs alpha=1.0)")
     Xtr,Xte,ytr,yte=mc(1000,10,2)

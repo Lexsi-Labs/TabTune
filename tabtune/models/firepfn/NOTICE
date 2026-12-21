@@ -1,0 +1,51 @@
+FirePFN
+Copyright (c) 2025-2026 the FirePFN authors (see AUTHORS)
+
+This product includes software developed by third parties:
+
+* Kumo-Tabular table encoder (firepfn/model/kumo.py)
+  Re-implementation of code from NVIDIA structured-data-models.
+  Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+  Licensed under the Apache License, Version 2.0 (LICENSES/Apache-2.0.txt).
+  https://github.com/NVIDIA/structured-data-models
+
+* Kumo-Tabular pretrained weights (frozen encoder inside the released checkpoints)
+  Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+  Licensed under the OpenMDW License Agreement, version 1.1
+  (LICENSES/OpenMDW-1.1-Kumo-Tabular-weights.txt).
+  https://huggingface.co/nvidia/Kumo-Tabular
+
+* Hydra (firepfn/model/hydra2.py)
+  Copyright (c) 2024 Sukjun Hwang, Aakash Lahoti, Ratish Puduppully, Tri Dao, Albert Gu;
+  Copyright (c) 2025 goombalab. MIT License (LICENSES/MIT-Hydra.txt).
+  https://github.com/goombalab/hydra
+
+* Mamba (firepfn/model/_mamba_block.py; firepfn/model/hydra2.py)
+  Copyright (c) 2023-2025 Tri Dao, Albert Gu.
+  Licensed under the Apache License, Version 2.0 (LICENSES/Apache-2.0.txt).
+  https://github.com/state-spaces/mamba
+
+* Mamba Triton kernels, mamba-ssm 2.3.2.post1 (firepfn/_vendor/mamba_ssm: Mamba-3 SISO scan,
+  gated RMSNorm), vendored with modified imports and autotuning (tools/vendor_kernels.py)
+  Copyright (c) 2023-2025 Tri Dao, Albert Gu.
+  Licensed under the Apache License, Version 2.0 (firepfn/_vendor/mamba_ssm/LICENSE).
+  https://github.com/state-spaces/mamba
+
+* flash-linear-attention 0.6.1 (firepfn/_vendor/fla: Gated DeltaNet layer and Triton kernels),
+  vendored with modified imports and autotuning (tools/vendor_kernels.py)
+  Copyright (c) 2023-2026 Songlin Yang, Yu Zhang, Zhiyuan Li.
+  MIT License (firepfn/_vendor/fla/LICENSE).
+  https://github.com/fla-org/flash-linear-attention
+
+* TabPFN v1, 2022 release (firepfn/ensemble.py)
+  Copyright 2022 Noah Hollmann, Samuel Müller, Katharina Eggensperger, Frank Hutter.
+  Licensed under the Apache License, Version 2.0 (LICENSES/Apache-2.0.txt).
+  https://github.com/PriorLabs/TabPFN
+
+* TabICL (firepfn/train/_tabicl_dataset.py; the `tabicl` package is a training dependency)
+  Copyright (c) 2025, Soda team @ Inria.
+  BSD 3-Clause License (LICENSES/BSD-3-Clause-TabICL.txt).
+  https://github.com/soda-inria/tabicl
+
+Files containing third-party code carry an SPDX-License-Identifier header naming their license,
+the origin, and a statement that they were modified (Apache-2.0, Section 4(b)).

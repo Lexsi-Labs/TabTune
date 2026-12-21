@@ -42,7 +42,7 @@ class EXAONEFeatureEncoder:
     Categorical and boolean columns become contiguous integer codes in first-seen
     (sorted) order; numeric columns pass through as floats. Unseen categories at
     transform time map to NaN, which the model's own encoder then treats as
-    missing — the honest behaviour, since an unseen category genuinely carries no
+    missing, since an unseen category carries no
     information the support set can condition on.
 
     Picklable by construction (no lambdas, no closures): ``TabularPipeline.save``

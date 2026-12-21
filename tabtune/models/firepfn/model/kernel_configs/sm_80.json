@@ -1,0 +1,66 @@
+{
+ "kernels": {
+  "firepfn._vendor.fla.modules.norm.fused_norm_gate.layer_norm_gated_fwd_kernel": {
+   "(128, 1, True, False, False, True, 'torch.bfloat16', 'torch.bfloat16', 'torch.bfloat16', 'torch.float32', 'torch.float32')": {
+    "BT": 16,
+    "num_warps": 4,
+    "num_ctas": 1,
+    "num_stages": 3
+   },
+   "(128, 16, True, False, False, True, 'torch.bfloat16', 'torch.bfloat16', 'torch.bfloat16', 'torch.float32', 'torch.float32')": {
+    "BT": 64,
+    "num_warps": 8,
+    "num_ctas": 1,
+    "num_stages": 3
+   },
+   "(128, 2, True, False, False, True, 'torch.bfloat16', 'torch.bfloat16', 'torch.bfloat16', 'torch.float32', 'torch.float32')": {
+    "BT": 32,
+    "num_warps": 8,
+    "num_ctas": 1,
+    "num_stages": 3
+   },
+   "(128, 32, True, False, False, True, 'torch.bfloat16', 'torch.bfloat16', 'torch.bfloat16', 'torch.float32', 'torch.float32')": {
+    "BT": 16,
+    "num_warps": 4,
+    "num_ctas": 1,
+    "num_stages": 3
+   },
+   "(128, 4, True, False, False, True, 'torch.bfloat16', 'torch.bfloat16', 'torch.bfloat16', 'torch.float32', 'torch.float32')": {
+    "BT": 16,
+    "num_warps": 4,
+    "num_ctas": 1,
+    "num_stages": 3
+   },
+   "(128, 64, True, False, False, True, 'torch.bfloat16', 'torch.bfloat16', 'torch.bfloat16', 'torch.float32', 'torch.float32')": {
+    "BT": 16,
+    "num_warps": 4,
+    "num_ctas": 1,
+    "num_stages": 3
+   },
+   "(128, 8, True, False, False, True, 'torch.bfloat16', 'torch.bfloat16', 'torch.bfloat16', 'torch.float32', 'torch.float32')": {
+    "BT": 64,
+    "num_warps": 8,
+    "num_ctas": 1,
+    "num_stages": 3
+   }
+  },
+  "firepfn._vendor.mamba_ssm.ops.triton.mamba3.angle_dt.angle_dt_fwd_kernel": {
+   "(64, 2, False, True, False, 'torch.bfloat16', 'torch.bfloat16', 'torch.bfloat16', 'torch.float32', 'torch.bfloat16', 'torch.bfloat16')": {
+    "num_warps": 4,
+    "num_ctas": 1,
+    "num_stages": 3
+   }
+  },
+  "firepfn._vendor.mamba_ssm.ops.triton.mamba3.mamba3_siso_fwd.mamba3_siso_fwd_kernel": {
+   "(64, 64, 64, False, False, False, False, False, False, 'torch.bfloat16', 'torch.bfloat16', 'torch.bfloat16', 'torch.float32', 'torch.float32', 'torch.bfloat16', 'torch.float32', 'torch.float32', 'torch.bfloat16', 'torch.bfloat16', 'torch.bfloat16', 'torch.bfloat16', 'torch.float32', 'torch.float32', 'torch.float32')": {
+    "num_warps": 4,
+    "num_ctas": 1,
+    "num_stages": 3,
+    "maxnreg": 256
+   }
+  }
+ },
+ "arch": "sm_80",
+ "device": "NVIDIA A100 80GB PCIe MIG 1g.20gb",
+ "triton": "3.6.0"
+}

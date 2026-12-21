@@ -53,7 +53,7 @@ class BenchmarkPipeline:
         logger.info(f"[BenchmarkPipeline] Models to be tested: {list(self.models_to_benchmark.keys())}")
 
     def _cleanup_gpu_memory(self):
-        """Comprehensive GPU memory cleanup"""
+        """Free GPU memory between runs."""
         if torch.cuda.is_available():
             try:
                 torch.cuda.empty_cache()

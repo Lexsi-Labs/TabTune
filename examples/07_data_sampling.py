@@ -58,7 +58,7 @@ logger = logging.getLogger('tabtune')
 logger.info("="*80)
 logger.info("EXAMPLE 7: Data Sampling and Resampling Strategies for Inference")
 logger.info("="*80)
-logger.info("\n📊 Creating highly imbalanced synthetic dataset...")
+logger.info("\nCreating highly imbalanced synthetic dataset...")
 logger.info("   Purpose: Demonstrate resampling impact during inference")
 logger.info("   Note: Resampling affects in-context learning examples")
 logger.info("   Imbalance: 5% vs 95% (extreme to clearly show differences)")
@@ -74,7 +74,7 @@ X, y = make_classification(
 X = pd.DataFrame(X, columns=[f'feature_{i}' for i in range(X.shape[1])])
 y = pd.Series(y, name='target')
 
-logger.info(f"✅ Created synthetic highly imbalanced dataset")
+logger.info(f"Created synthetic highly imbalanced dataset")
 logger.info(f"   - Features: {X.shape[1]}")
 logger.info(f"   - Samples: {X.shape[0]}")
 logger.info(f"   - Target classes: {len(np.unique(y))}")
@@ -92,7 +92,7 @@ X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=0.25, random_state=42, stratify=y
 )
 
-logger.info(f"\n📊 Data split: {X_train.shape[0]} train, {X_test.shape[0]} test samples")
+logger.info(f"\nData split: {X_train.shape[0]} train, {X_test.shape[0]} test samples")
 logger.info(f"   Training class distribution: {dict(y_train.value_counts())}")
 
 # ============================================================================
@@ -102,7 +102,7 @@ logger.info(f"   Training class distribution: {dict(y_train.value_counts())}")
 logger.info("\n" + "="*80)
 logger.info("DEMONSTRATION 1: Baseline (No Resampling)")
 logger.info("="*80)
-logger.info("\n📝 Starting with baseline - no resampling")
+logger.info("\nStarting with baseline - no resampling")
 logger.info("   This shows performance on imbalanced data\n")
 
 pipeline_no_resample = TabularPipeline(
@@ -115,11 +115,11 @@ pipeline_no_resample = TabularPipeline(
     }
 )
 
-logger.info("🔄 Training baseline model...")
+logger.info("Training baseline model...")
 pipeline_no_resample.fit(X_train, y_train)
 metrics_no_resample = pipeline_no_resample.evaluate(X_test, y_test)
-logger.info(f"   ✅ Accuracy: {metrics_no_resample.get('accuracy', 0):.4f}")
-logger.info(f"   ✅ F1-Score: {metrics_no_resample.get('f1_score', 0):.4f}")
+logger.info(f"   Accuracy: {metrics_no_resample.get('accuracy', 0):.4f}")
+logger.info(f"   F1-Score: {metrics_no_resample.get('f1_score', 0):.4f}")
 
 # ============================================================================
 # DEMONSTRATION 2: SMOTE Resampling
@@ -128,7 +128,7 @@ logger.info(f"   ✅ F1-Score: {metrics_no_resample.get('f1_score', 0):.4f}")
 logger.info("\n" + "="*80)
 logger.info("DEMONSTRATION 2: SMOTE (Synthetic Minority Oversampling)")
 logger.info("="*80)
-logger.info("\n📝 SMOTE creates synthetic samples of minority class:")
+logger.info("\nSMOTE creates synthetic samples of minority class:")
 logger.info("   - Generates new samples based on existing minority samples")
 logger.info("   - Balances classes without losing information")
 logger.info("   - Good for moderately imbalanced data\n")
@@ -143,11 +143,11 @@ pipeline_smote = TabularPipeline(
     }
 )
 
-logger.info("🔄 Training with SMOTE resampling...")
+logger.info("Training with SMOTE resampling...")
 pipeline_smote.fit(X_train, y_train)
 metrics_smote = pipeline_smote.evaluate(X_test, y_test)
-logger.info(f"   ✅ Accuracy: {metrics_smote.get('accuracy', 0):.4f}")
-logger.info(f"   ✅ F1-Score: {metrics_smote.get('f1_score', 0):.4f}")
+logger.info(f"   Accuracy: {metrics_smote.get('accuracy', 0):.4f}")
+logger.info(f"   F1-Score: {metrics_smote.get('f1_score', 0):.4f}")
 
 # ============================================================================
 # DEMONSTRATION 3: Random Oversampling
@@ -156,7 +156,7 @@ logger.info(f"   ✅ F1-Score: {metrics_smote.get('f1_score', 0):.4f}")
 logger.info("\n" + "="*80)
 logger.info("DEMONSTRATION 3: Random Oversampling")
 logger.info("="*80)
-logger.info("\n📝 Random oversampling duplicates minority class samples:")
+logger.info("\nRandom oversampling duplicates minority class samples:")
 logger.info("   - Simple and fast")
 logger.info("   - Can lead to overfitting")
 logger.info("   - Good for slightly imbalanced data\n")
@@ -171,11 +171,11 @@ pipeline_oversample = TabularPipeline(
     }
 )
 
-logger.info("🔄 Training with random oversampling...")
+logger.info("Training with random oversampling...")
 pipeline_oversample.fit(X_train, y_train)
 metrics_oversample = pipeline_oversample.evaluate(X_test, y_test)
-logger.info(f"   ✅ Accuracy: {metrics_oversample.get('accuracy', 0):.4f}")
-logger.info(f"   ✅ F1-Score: {metrics_oversample.get('f1_score', 0):.4f}")
+logger.info(f"   Accuracy: {metrics_oversample.get('accuracy', 0):.4f}")
+logger.info(f"   F1-Score: {metrics_oversample.get('f1_score', 0):.4f}")
 
 # ============================================================================
 # DEMONSTRATION 4: KNN Resampling
@@ -184,7 +184,7 @@ logger.info(f"   ✅ F1-Score: {metrics_oversample.get('f1_score', 0):.4f}")
 logger.info("\n" + "="*80)
 logger.info("DEMONSTRATION 4: KNN Resampling")
 logger.info("="*80)
-logger.info("\n📝 KNN resampling uses K-nearest neighbors:")
+logger.info("\nKNN resampling uses K-nearest neighbors:")
 logger.info("   - Uses local neighborhood information")
 logger.info("   - Good for imbalanced datasets")
 logger.info("   - Similar to SMOTE but uses KNN approach\n")
@@ -199,11 +199,11 @@ pipeline_knn = TabularPipeline(
     }
 )
 
-logger.info("🔄 Training with KNN resampling...")
+logger.info("Training with KNN resampling...")
 pipeline_knn.fit(X_train, y_train)
 metrics_knn = pipeline_knn.evaluate(X_test, y_test)
-logger.info(f"   ✅ Accuracy: {metrics_knn.get('accuracy', 0):.4f}")
-logger.info(f"   ✅ F1-Score: {metrics_knn.get('f1_score', 0):.4f}")
+logger.info(f"   Accuracy: {metrics_knn.get('accuracy', 0):.4f}")
+logger.info(f"   F1-Score: {metrics_knn.get('f1_score', 0):.4f}")
 
 # ============================================================================
 # DEMONSTRATION 5: Feature Selection
@@ -212,13 +212,13 @@ logger.info(f"   ✅ F1-Score: {metrics_knn.get('f1_score', 0):.4f}")
 logger.info("\n" + "="*80)
 logger.info("DEMONSTRATION 5: Feature Selection Strategies")
 logger.info("="*80)
-logger.info("\n📝 Feature selection reduces dimensionality:")
+logger.info("\nFeature selection reduces dimensionality:")
 logger.info("   - Removes irrelevant/redundant features")
 logger.info("   - Improves training speed")
 logger.info("   - Can improve performance by removing noise\n")
 
 # Variance threshold - removes low variance features
-logger.info("\n🔧 Feature Selection 1: Variance Threshold")
+logger.info("\nFeature Selection 1: Variance Threshold")
 logger.info("   Removes features with low variance (constant or near-constant)")
 pipeline_variance = TabularPipeline(
     model_name='TabDPT',
@@ -231,13 +231,13 @@ pipeline_variance = TabularPipeline(
     }
 )
 
-logger.info("🔄 Training with variance-based feature selection...")
+logger.info("Training with variance-based feature selection...")
 pipeline_variance.fit(X_train, y_train)
 metrics_variance = pipeline_variance.evaluate(X_test, y_test)
-logger.info(f"   ✅ Accuracy: {metrics_variance.get('accuracy', 0):.4f}")
+logger.info(f"   Accuracy: {metrics_variance.get('accuracy', 0):.4f}")
 
 # ANOVA-based feature selection
-logger.info("\n🔧 Feature Selection 2: ANOVA F-test")
+logger.info("\nFeature Selection 2: ANOVA F-test")
 logger.info("   Selects features with highest F-scores (most discriminative)")
 pipeline_anova = TabularPipeline(
     model_name='TabDPT',
@@ -250,10 +250,10 @@ pipeline_anova = TabularPipeline(
     }
 )
 
-logger.info("🔄 Training with ANOVA-based feature selection...")
+logger.info("Training with ANOVA-based feature selection...")
 pipeline_anova.fit(X_train, y_train)
 metrics_anova = pipeline_anova.evaluate(X_test, y_test)
-logger.info(f"   ✅ Accuracy: {metrics_anova.get('accuracy', 0):.4f}")
+logger.info(f"   Accuracy: {metrics_anova.get('accuracy', 0):.4f}")
 
 # ============================================================================
 # DEMONSTRATION 6: Combined Strategies
@@ -262,7 +262,7 @@ logger.info(f"   ✅ Accuracy: {metrics_anova.get('accuracy', 0):.4f}")
 logger.info("\n" + "="*80)
 logger.info("DEMONSTRATION 6: Combined Resampling + Feature Selection")
 logger.info("="*80)
-logger.info("\n📝 Combining strategies:")
+logger.info("\nCombining strategies:")
 logger.info("   - SMOTE resampling + Feature selection\n")
 
 pipeline_combined = TabularPipeline(
@@ -276,11 +276,11 @@ pipeline_combined = TabularPipeline(
     }
 )
 
-logger.info("🔄 Training with combined strategies...")
+logger.info("Training with combined strategies...")
 pipeline_combined.fit(X_train, y_train)
 metrics_combined = pipeline_combined.evaluate(X_test, y_test)
-logger.info(f"   ✅ Accuracy: {metrics_combined.get('accuracy', 0):.4f}")
-logger.info(f"   ✅ F1-Score: {metrics_combined.get('f1_score', 0):.4f}")
+logger.info(f"   Accuracy: {metrics_combined.get('accuracy', 0):.4f}")
+logger.info(f"   F1-Score: {metrics_combined.get('f1_score', 0):.4f}")
 
 # ============================================================================
 # SUMMARY: Sampling Strategy Comparison
@@ -289,7 +289,7 @@ logger.info(f"   ✅ F1-Score: {metrics_combined.get('f1_score', 0):.4f}")
 logger.info("\n" + "="*80)
 logger.info("SUMMARY: Sampling Strategy Comparison")
 logger.info("="*80)
-logger.info("\n📊 Resampling Strategy Comparison:")
+logger.info("\nResampling Strategy Comparison:")
 logger.info(f"   No Resampling     - Acc: {metrics_no_resample.get('accuracy', 0):.4f}, "
             f"F1: {metrics_no_resample.get('f1_score', 0):.4f}")
 logger.info(f"   SMOTE             - Acc: {metrics_smote.get('accuracy', 0):.4f}, "
@@ -299,11 +299,11 @@ logger.info(f"   Random Oversample - Acc: {metrics_oversample.get('accuracy', 0)
 logger.info(f"   KNN Resampling    - Acc: {metrics_knn.get('accuracy', 0):.4f}, "
             f"F1: {metrics_knn.get('f1_score', 0):.4f}")
 
-logger.info("\n📊 Combined Strategy:")
+logger.info("\nCombined Strategy:")
 logger.info(f"   SMOTE + Selection - Acc: {metrics_combined.get('accuracy', 0):.4f}, "
             f"F1: {metrics_combined.get('f1_score', 0):.4f}")
 
-logger.info("\n✨ Key Takeaways:")
+logger.info("\nKey Takeaways:")
 logger.info("   1. Resampling during inference balances in-context learning examples")
 logger.info("   2. SMOTE often works better than simple oversampling")
 logger.info("   3. Feature selection can improve speed and performance")
@@ -311,7 +311,7 @@ logger.info("   4. Combined strategies can give best results")
 logger.info("   5. F1-score is important for imbalanced datasets")
 logger.info("   6. Extreme imbalance (5% vs 95%) clearly shows resampling impact")
 
-logger.info("\n💡 When to Use Each Strategy:")
+logger.info("\nWhen to Use Each Strategy:")
 logger.info("   - No Resampling: Balanced dataset or when imbalance is intentional")
 logger.info("   - SMOTE: Moderately imbalanced, want synthetic samples")
 logger.info("   - Random Oversample: Slightly imbalanced, need simple solution")
@@ -320,5 +320,5 @@ logger.info("   - Feature Selection: High-dimensional data, want to reduce noise
 logger.info("   - Note: Resampling affects which examples are used for in-context learning")
 
 logger.info("\n" + "="*80)
-logger.info("✅ Example 7 Complete: Data Sampling Demonstration")
+logger.info("Example 7 Complete: Data Sampling Demonstration")
 logger.info("="*80)

@@ -378,7 +378,7 @@ class InferenceManager:
         else:
             output_shape = (*batch_dims, seq_len, self.out_dim)
 
-        # 🔧 NEW: If we will batch, probe the true output shape (handles seq_len changes)
+        # When batching, probe the true output shape (handles seq_len changes)
         if (not self.out_no_seq) and (batch_size < total_bs):
             probe_slice = tuple(slice(0, 1) for _ in batch_dims)
         

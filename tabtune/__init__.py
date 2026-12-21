@@ -24,7 +24,7 @@ from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
 from typing import TYPE_CHECKING, Any
 
-__version__ = "0.2.4"
+__version__ = "0.2.5"
 try:
     __version__ = _pkg_version("tabtune")
 except PackageNotFoundError:  
@@ -80,6 +80,11 @@ _LAZY_ATTRS: dict[str, tuple[str, str]] = {
     "StratifiedGroupedSplit": (".evaluation", "StratifiedGroupedSplit"),
     "TimeSeriesLeaderboard": (".TimeSeries.leaderboard", "TimeSeriesLeaderboard"),
     "TimeSeriesEnsemble": (".TimeSeries.ensemble", "TimeSeriesEnsemble"),
+    "TabTuneClassifier": (".sklearn.estimators", "TabTuneClassifier"),
+    "TabTuneRegressor": (".sklearn.estimators", "TabTuneRegressor"),
+    "ContextView": (".adapters.context_view", "ContextView"),
+    "ScaledModel": (".scale.scaled", "ScaledModel"),
+    "ScalePlan": (".scale.plan", "ScalePlan"),
 }
 
 __all__ = [
@@ -103,6 +108,18 @@ __all__ = [
     "TimeSeriesLeaderboard",
     "TimeSeriesEnsemble",
     "bridge",
+    "adapters",
+    "sklearn",
+    "tasks",
+    "explain",
+    "scale",
+    "manyclass",
+    "causal",
+    "ScaledModel",
+    "ScalePlan",
+    "TabTuneClassifier",
+    "TabTuneRegressor",
+    "ContextView",
     "TabTuneError",
     "ConfigError",
     "ModelNotFoundError",
@@ -128,6 +145,14 @@ _LAZY_SUBMODULES = frozenset(
         "uncertainty",
         "TimeSeries",
         "bridge",
+        # feature modules (all import lazily; heavy deps load on first use)
+        "adapters",
+        "sklearn",
+        "tasks",
+        "explain",
+        "scale",
+        "manyclass",
+        "causal",
     }
 )
 

@@ -4,6 +4,10 @@ An adapter supplies a loss on a batch of ``(context, label)`` windows; this
 module samples the windows, runs AdamW with gradient clipping, optionally
 evaluates a fixed validation set, keeps the best weights and exports the
 tuned tensors (LoRA only, or the full state dict) for persistence.
+
+With a validation set the pretrained weights are scored before the first step
+and count as a candidate, so a run that never beats them restores them
+(``kept="pretrained"`` in the report) unless ``spec.keep_best`` is off.
 """
 
 from __future__ import annotations
@@ -156,7 +160,12 @@ def run_training(
     label: int,
     spec: Any,
 ) -> dict[str, Any]:
-    """AdamW loop over sampled windows; restores the best validation weights."""
+    """AdamW loop over sampled windows; restores the best validation weights.
+
+    The pretrained weights are the first candidate: their validation loss is
+    measured before training, and only a step that beats it replaces them.
+    Snapshots hold the trainable tensors only, on the CPU.
+    """
     optimizer = torch.optim.AdamW(
         trainable, lr=spec.learning_rate, weight_decay=spec.weight_decay
     )
@@ -167,6 +176,28 @@ def run_training(
     history: list[dict[str, float]] = []
     best_loss, best_state, bad_checks = math.inf, None, 0
     step, last_loss = 0, math.nan
+    keep_best = bool(getattr(spec, "keep_best", True))
+    trainable_ids = {id(p) for p in trainable}
+
+    def snapshot() -> dict[str, Any]:
+        return {
+            name: p.detach().to("cpu", copy=True)
+            for name, p in module.named_parameters()
+            if id(p) in trainable_ids
+        }
+
+    baseline = None
+    if val is not None:
+        module.eval()
+        with torch.no_grad():
+            baseline = float(loss_fn(*val).item())
+        if math.isfinite(baseline):
+            best_loss = baseline
+            if keep_best:
+                best_state = snapshot()
+        log_event(logger, "validation", "Pretrained validation loss", step=0,
+                  validation_loss=baseline)
+    best_step = 0
     module.train()
     try:
         for step in range(1, spec.steps + 1):
@@ -193,9 +224,10 @@ def run_training(
                 history.append({"step": step, "train_loss": last_loss, "validation_loss": val_loss})
                 log_event(logger, "validation", "Validation checkpoint", step=step,
                           train_loss=last_loss, validation_loss=val_loss)
-                if val_loss < best_loss - 1e-6:
-                    best_loss, bad_checks = val_loss, 0
-                    best_state = {k: v.detach().clone() for k, v in module.state_dict().items()}
+                if val_loss < best_loss - 1e-6 * max(1.0, abs(best_loss)):
+                    best_loss, bad_checks, best_step = val_loss, 0, step
+                    if keep_best:
+                        best_state = snapshot()
                 else:
                     bad_checks += 1
                     if spec.patience is not None and bad_checks >= spec.patience:
@@ -204,16 +236,33 @@ def run_training(
                         break
     finally:
         module.eval()
-    if best_state is not None:
-        module.load_state_dict(best_state)
+    if val is None:
+        kept = "final"
+    elif not keep_best:
+        kept = "final"
+    elif best_state is not None:
+        with torch.no_grad():
+            params = dict(module.named_parameters())
+            for name, saved in best_state.items():
+                params[name].copy_(saved.to(params[name].device))
+        kept = "fine-tuned" if best_step > 0 else "pretrained"
+    else:
+        kept = "final"
+    if kept == "pretrained":
+        log_event(logger, "keep_best", "No step beat the pretrained weights on validation; "
+                  "they were kept", pretrained_validation_loss=baseline)
     return {
         "mode": spec.mode,
+        "learning_rate": spec.learning_rate,
         "steps_run": step,
         "context_length": context,
         "prediction_length": label,
         "trainable_parameters": int(sum(p.numel() for p in trainable)),
         "final_train_loss": last_loss,
+        "pretrained_validation_loss": baseline,
         "best_validation_loss": None if best_loss == math.inf else best_loss,
+        "best_step": best_step if val is not None else None,
+        "kept": kept,
         "history": history,
     }
 

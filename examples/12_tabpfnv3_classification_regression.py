@@ -72,7 +72,7 @@ logger.info(f"   Device: {DEVICE}")
 
 def load_classification_data():
     """Load the Telco Customer Churn dataset, with an sklearn fallback."""
-    logger.info("\n📊 Loading Telco Customer Churn (OpenML ID: 42178)...")
+    logger.info("\nLoading Telco Customer Churn (OpenML ID: 42178)...")
     try:
         import openml
         dataset = openml.datasets.get_dataset(
@@ -83,9 +83,9 @@ def load_classification_data():
             X = pd.DataFrame(X)
         if not isinstance(y, pd.Series):
             y = pd.Series(y, name='target')
-        logger.info(f"✅ Loaded {dataset.name}: {X.shape[0]} samples, {X.shape[1]} features")
+        logger.info(f"Loaded {dataset.name}: {X.shape[0]} samples, {X.shape[1]} features")
     except Exception as e:
-        logger.error(f"❌ OpenML load failed ({e}); falling back to breast cancer dataset")
+        logger.error(f"OpenML load failed ({e}); falling back to breast cancer dataset")
         from sklearn.datasets import load_breast_cancer
         data = load_breast_cancer(as_frame=True)
         X, y = data.data, data.target
@@ -99,14 +99,14 @@ def load_classification_data():
 
 def load_regression_data(n_samples=1000):
     """Load a subsampled California Housing dataset for fast regression demos."""
-    logger.info("\n📊 Loading California Housing (subsampled) for regression...")
+    logger.info("\nLoading California Housing (subsampled) for regression...")
     from sklearn.datasets import fetch_california_housing
     data = fetch_california_housing(as_frame=True)
     X, y = data.data, data.target
     if len(X) > n_samples:
         idx = np.random.RandomState(42).choice(len(X), n_samples, replace=False)
         X, y = X.iloc[idx].reset_index(drop=True), y.iloc[idx].reset_index(drop=True)
-    logger.info(f"✅ Regression data: {X.shape[0]} samples, {X.shape[1]} features")
+    logger.info(f"Regression data: {X.shape[0]} samples, {X.shape[1]} features")
     return train_test_split(X, y, test_size=0.25, random_state=42)
 
 
@@ -305,7 +305,7 @@ if __name__ == "__main__":
     reg_results = run_regression()
 
     logger.info("\n" + "=" * 80)
-    logger.info("✨ When to Use Each TabPFN v3 Strategy")
+    logger.info("When to Use Each TabPFN v3 Strategy")
     logger.info("=" * 80)
     logger.info("   Inference     : quick baseline, zero training, with uncertainty")
     logger.info("   Meta-Learning : preserve in-context generalization (default)")
@@ -315,5 +315,5 @@ if __name__ == "__main__":
     logger.info("   Regression    : native (bar-distribution) or turn-by-turn")
 
     logger.info("\n" + "=" * 80)
-    logger.info("✅ Example 12 Complete: TabPFN v3 Demonstration")
+    logger.info("Example 12 Complete: TabPFN v3 Demonstration")
     logger.info("=" * 80)
