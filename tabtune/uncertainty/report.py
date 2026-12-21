@@ -1,6 +1,6 @@
 """One-call uncertainty summary: calibration metrics plus conformal coverage.
 
-``evaluate_calibration`` answers "are the probabilities honest?";
+``evaluate_calibration`` answers "are the probabilities calibrated?";
 :class:`~tabtune.uncertainty.ConformalClassifier` answers "can I get sets with
 guaranteed coverage?". :func:`uncertainty_report` runs both and adds the
 size-stratified coverage score - the diagnostic that shows where the marginal
@@ -41,7 +41,7 @@ def size_stratified_coverage(
     marginally valid conformal predictor can still fail this badly - small sets
     on examples it wrongly finds easy, large sets elsewhere - and that failure
     is exactly what marginal coverage cannot see. Values close to the marginal
-    coverage mean the sets adapt honestly; values far below it mean the
+    coverage mean the sets adapt to difficulty; values far below it mean the
     guarantee is being carried by the easy strata.
 
     Args:
@@ -49,7 +49,7 @@ def size_stratified_coverage(
         covered: Whether the true label was in the set, shape ``(n,)``.
         min_stratum: Minimum stratum size to include. Strata below it are
             skipped; if every stratum is below it, the marginal coverage is
-            returned as the honest fallback.
+            returned as the fallback.
 
     Returns:
         The worst qualifying stratum's coverage, or ``nan`` on empty input.

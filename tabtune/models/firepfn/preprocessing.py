@@ -28,7 +28,7 @@ FEATURE_SELECTION = ("f_classif", "f_classif_sub", "random", "mutual_info", "ext
 #  Faster, bit-identical numpy
 #  Steps 2-4 touch every cell of the table several times (0.3 s for 50k rows x 170 columns). Two
 #  changes keep every output bit for bit while cutting that by about a quarter
-#  (checked bit for bit against the original research code before release):
+#  (checked bit for bit against the upstream reference implementation):
 #    * the elementwise transforms of steps 2 and 4 run on blocks of about 1 MB, so the chain of
 #      temporaries stays in cache (elementwise results do not depend on the blocking; threads were
 #      tried and made the whole pipeline slower and noisier);

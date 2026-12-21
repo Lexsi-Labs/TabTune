@@ -95,7 +95,7 @@ lora.fit(history, schema)
 peft_mase = lora.evaluate(actual)["mase"]
 
 logger.info("\n" + "=" * 80)
-logger.info("📊 MASE Comparison")
+logger.info("MASE Comparison")
 logger.info("=" * 80)
 logger.info(f"   zero-shot  {zero_shot_mase:.3f}")
 logger.info(f"   finetune   {finetune_mase:.3f}")
@@ -107,4 +107,4 @@ for name, pipe in (("finetune", finetuned), ("peft", lora)):
     pipe.save(path)
     restored = TimeSeriesPipeline.load(path)
     same = np.allclose(restored.predict().point, pipe.predict().point, atol=1e-5)
-    logger.info(f"   {'✅' if same else '❌'} {name}: saved {os.path.getsize(path) / 1024:.0f} KiB, reloaded forecast identical: {same}")
+    logger.info(f"   {'ok' if same else 'FAIL'} {name}: saved {os.path.getsize(path) / 1024:.0f} KiB, reloaded forecast identical: {same}")

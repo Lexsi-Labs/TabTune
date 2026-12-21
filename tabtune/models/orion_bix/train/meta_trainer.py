@@ -74,9 +74,9 @@ class MetaLearningTrainer:
         self.configure_optimizer()
         self.configure_amp()
         self.load_checkpoint()
-        # --- NEW: EMA pour lisser l'ETA (temps moyen par step) ---
+        # EMA of the step time, used to smooth the ETA
         self._ema_step_sec = None
-        self._ema_alpha = 0.10  # réactivité ~10 steps
+        self._ema_alpha = 0.10  # reacts over ~10 steps
 
     def configure_ddp(self):
         """Set up distributed training and system configuration."""
@@ -661,8 +661,8 @@ class MetaLearningTrainer:
             train_time = time.time() - train_start
             
 
-            # --- NEW: total step time (end-to-end), EMA, ETA, throughputs ---
-            total_step_sec = episode_time + train_time  # inclut data + compute
+            # Total step time (end-to-end), EMA, ETA, throughputs
+            total_step_sec = episode_time + train_time  # includes data + compute
             if self._ema_step_sec is None:
                 self._ema_step_sec = total_step_sec
             else:

@@ -1,6 +1,6 @@
 """
-v11 model — same trunk as v8 so we can warm-start from v8's final checkpoint.
-The architecture differences vs v8 are the prediction heads:
+PredictLM v11 model. The trunk matches v8, so a v8 checkpoint warm-starts it.
+Only the prediction heads differ from v8:
 
     v8:    reg_head = Linear(d_model, 2)              # mean, log_var
     v8:    cls_head = Linear(d_model, max_classes)
@@ -11,21 +11,19 @@ Everything else (feature_weights, y_embed, class_embed, type_embed,
 shared_layers, reg_layers, cls_layers, *_norm) keeps the same module
 names and parameter shapes, so:
 
-    v11_model.load_state_dict(v8_ckpt, strict=False)
+    v11_model.load_state_dict(v8_checkpoint, strict=False)
 
-will load the trunk and leave only the heads as randomly-initialized.
-The v11 trainer's head-warmup phase trains only the heads + reg_norm /
-cls_norm for the first 5k steps, exactly as v10 did.
+loads the trunk and leaves only the heads randomly initialized. Training
+then warms up the heads plus reg_norm / cls_norm alone for the first 5k
+steps.
 
 Tokenization is identical to v8: 2D grid [B, n_rows, n_cols, d_model]
 with one token per cell. Each layer alternates feature-attention (within
 a row) and datapoint-attention (within a column with the
 context-vs-query mask).
 
-For now, v11 SKIPS v8's metadata conditioning (the column-statistics
-encoder). The v11 plan defers architectural cleanups to v13; the goal
-here is data-prior work, not arch work. Once warm-started, the
-metadata-related parameters in the v8 ckpt are simply ignored.
+v11 does not use v8's metadata conditioning (the column-statistics
+encoder); those parameters in a v8 checkpoint are ignored on warm start.
 """
 from __future__ import annotations
 
@@ -70,8 +68,8 @@ class V11Config:
     n_bins: int = 1024
     cls_label_smoothing: float = 0.05
 
-    # v11.0.6-tiny architecture toggles. Defaults preserve v11.0 behavior so
-    # existing ckpts load unchanged via warm_start_from_v8 / strict=False.
+    # Optional FFN / norm variants. The defaults keep the v11.0 layout, so
+    # existing checkpoints load unchanged via warm_start_from_v8 / strict=False.
     mlp_variant: str = "gelu"      # "gelu" (legacy) or "swiglu"
     norm_variant: str = "layernorm"  # "layernorm" (legacy) or "rmsnorm"
     # ALBERT-style cross-layer parameter sharing. share_factor>1 means the
@@ -85,7 +83,7 @@ def v11_default_config() -> V11Config:
     return V11Config()
 
 
-# ─── v11.0.6-tiny blocks (drop-in upgrades behind config flag) ──────────────
+# Optional blocks, selected by V11Config.mlp_variant / norm_variant.
 
 
 class SwiGLUFFN(nn.Module):
@@ -341,8 +339,8 @@ class PredictLMv11(nn.Module):
         nn.init.normal_(self.col_type_embed.weight, std=0.02)
 
         # trunk: 8 shared + 4 reg + 4 cls
-        # v11.0.6-tiny: variant flags flow through to FFN/norm choice; defaults
-        # preserve v11.0 layout for backward-compat with existing ckpts.
+        # The variant flags pick the FFN / norm; the defaults keep the v11.0
+        # layout, so existing checkpoints still load.
         mv = getattr(cfg, "mlp_variant", "gelu")
         nv = getattr(cfg, "norm_variant", "layernorm")
         share = max(1, int(getattr(cfg, "share_factor", 1)))
@@ -574,7 +572,7 @@ class PredictLMv11(nn.Module):
             k: v for k, v in v8_state_dict.items()
             if not k.startswith(skip_prefixes)
         }
-        # Slice feature_weights / feature_biases if v8 ckpt has more features
+        # Slice feature_weights / feature_biases if the v8 checkpoint has more features
         # than v11's max_features (v8 used 500, v11 default 128 for VRAM).
         # Keep the first N rows (v8 trained on tasks that primarily used the
         # earliest column slots).
@@ -728,7 +726,7 @@ if __name__ == "__main__":
     loss_c = cls_masked_loss(cls_logits, y_q_cls, n_classes_per_task)
     print(f"[cls] masked loss: {loss_c.item():.3f}")
 
-    # Warm-start dry run: simulate a v8 ckpt with wrong-shape heads
+    # Warm-start dry run: simulate a v8 checkpoint with wrong-shape heads
     fake_v8_ckpt = {k: v.clone() for k, v in model.state_dict().items()
                     if not k.startswith("reg_head.") and not k.startswith("cls_head.")}
     fake_v8_ckpt["reg_head.weight"] = torch.zeros(2, cfg.d_model)   # v8 shape

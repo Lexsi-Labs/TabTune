@@ -149,7 +149,7 @@ class RAPSClassifier:
             k_reg = int(np.quantile(ranks, 1 - self.alpha, method="higher"))
         lam = self.lam
         if lam is None:
-            # Split the tuning points in two so the size estimate is honest.
+            # Split the tuning points in two so the size is estimated on held-out points.
             half = max(1, len(y_idx) // 2)
             best = (math.inf, 0.0)
             if math.ceil((half + 1) * (1 - self.alpha)) > half:

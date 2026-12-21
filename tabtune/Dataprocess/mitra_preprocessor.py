@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 class MitraPreprocessor(BaseEstimator, TransformerMixin):
     """
-    Encapsulates a robust and augmented preprocessing pipeline for the Mitra (Tab2D) model.
+    Preprocessing pipeline for the Mitra (Tab2D) model.
     
     This preprocessor handles:
     1.  Identification of numerical and categorical features.

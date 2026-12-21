@@ -599,7 +599,7 @@ class MultiheadAttention(torch.nn.Module):
     def _is_linear_projection_used(self, device: torch.device) -> bool:
         """Return whether this attention projects Q/K/V and its output with ``F.linear``.
 
-        Only Model v3 attention (``qk_norm``) does, matching the research tier, so the released
+        Only Model v3 attention (``qk_norm``) does, matching the training code, so the released
         Nori 1.5 reproduces its reference predictions exactly. Every other model keeps the
         ``einsum`` projections it was released with. MPS keeps ``einsum`` as well: Torch 2.8's MPS
         ``F.linear`` can mishandle non-contiguous inputs and weights.

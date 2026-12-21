@@ -47,7 +47,7 @@ class EvaluationResult:
 
     @property
     def calibration(self):
-        """How honest the uncertainty is, per model, pooled over every scored point. kind "below": share of actuals
+        """How well calibrated the uncertainty is, per model, pooled over every scored point. kind "below": share of actuals
         below each quantile (a calibrated q10 has 10% below it); kind "interval": share inside each central interval.
         gap = observed - nominal: near 0 is calibrated; a negative interval gap means intervals too narrow."""
         return calibration_table(self.forecasts)

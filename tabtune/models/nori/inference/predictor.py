@@ -748,8 +748,7 @@ class NoriPredictor:
 
         There is deliberately no opt-out. A caller who wants the old behavior
         can only want a number that is indistinguishable from a working
-        prediction while carrying no signal, so the only honest thing this can
-        return is an exception.
+        prediction while carrying no signal, so this raises instead.
         """
         if torch.isfinite(out).all():
             return out

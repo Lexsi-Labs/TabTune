@@ -89,7 +89,7 @@ def finalize_arch_config(model_config: dict) -> dict:
     before ``build_model``.
 
     ``qass_mode`` is pinned before the attention-scale keys are defaulted. The
-    order does not change the outcome here, but it keeps this function honest:
+    order does not change the outcome here, but it guarantees that
     the mode is derived from the config the caller actually assembled, never
     from a value this function just invented.
 
@@ -114,7 +114,7 @@ def build_model(config: dict):
     # table finalize stamps in, so old and new checkpoints agree.
     attn_scale = {k: config.get(k, v) for k, v in _ATTENTION_SCALE_DEFAULTS.items()}
     use_qassmax = bool(config.get("use_qassmax", False))
-    # Training switches that only the research tier implements. Nori 1.5 records each of them
+    # Training-only switches that no released checkpoint uses. Nori 1.5 records each of them
     # as off; refuse a config that turns one on rather than building a different model.
     enabled_unsupported_options = [
         key for key in ("feature_group_circular", "use_column_deepset", "use_conditional_landmarks") if config.get(key)

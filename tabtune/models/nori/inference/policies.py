@@ -702,7 +702,7 @@ def cluster_route(problem: Problem, rng: np.random.Generator, groups: int = 8) -
 
     Best policy in the 15-table benchmark: +0.017 mean Δ vs `random`, best on 7 of the
     15 tables, and its worst table is 0.000 — it never regresses. `groups` is a
-    per-table knob (Buzz likes 4, nyc-taxi likes 16); 8 is the robust default.
+    per-table setting (4 was best on Buzz, 16 on nyc-taxi); 8 is the default.
     """
     train_space, test_space = problem.routing_space()
     groups = max(1, min(int(groups), problem.n_test))
@@ -928,7 +928,7 @@ def boost(
             best_test, best_len = F_test.copy(), len(stages)
             break
         # Grade the running fit on the NEXT shard before teaching on it -- the only
-        # honestly out-of-fold estimate available mid-chain. Measured performance can
+        # out-of-fold estimate available mid-chain. Measured performance can
         # reverse after depth saturates, so stopping early is part of the recipe, not
         # merely an optimization.
         oof = r2(problem.y_train[chain[k + 1]], F_train[chain[k + 1]])

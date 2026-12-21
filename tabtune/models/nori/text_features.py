@@ -41,7 +41,7 @@ except ModuleNotFoundError as exc:
 MODELS = {
     "minilm": "sentence-transformers/all-MiniLM-L6-v2",  # 384-d, fast baseline
     "qwen0.6b": "Qwen/Qwen3-Embedding-0.6B",  # 1024-d, public, fast
-    "qwen4b": "Qwen/Qwen3-Embedding-4B",  # 2560-d, powerful, public
+    "qwen4b": "Qwen/Qwen3-Embedding-4B",  # 2560-d, public
     "qwen8b": "Qwen/Qwen3-Embedding-8B",  # 4096-d, public
     "gemma": "google/embeddinggemma-300m",  # 768-d — GATED
     "bge-m3": "BAAI/bge-m3",  # 1024-d, public

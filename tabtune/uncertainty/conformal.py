@@ -55,7 +55,7 @@ def _conformal_quantile(scores: np.ndarray, alpha: float) -> float:
     split-conformal coverage theorem, not an interpolated one. When
     :math:`k > n` (too few calibration points for the requested ``alpha``) the
     threshold is ``+inf`` and prediction sets become maximal; that is the
-    honest answer, and it is logged.
+    only valid answer, and it is logged.
     """
     scores = np.asarray(scores, dtype=float)
     n = scores.shape[0]

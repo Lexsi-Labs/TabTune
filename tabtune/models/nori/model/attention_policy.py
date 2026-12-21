@@ -10,7 +10,7 @@ class QKNormalization(str, Enum):
     """How the two-phase attentions normalize queries and keys.
 
     ``AFFINE`` is the learned per-head gain every released checkpoint uses. The other two values are
-    declared by internal research checkpoints; this release refuses them (see ``TwoPhaseEncoder``).
+    training-only options no released checkpoint uses; this release refuses them (see ``TwoPhaseEncoder``).
     """
 
     AFFINE = "affine"

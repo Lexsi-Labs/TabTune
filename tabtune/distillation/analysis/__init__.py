@@ -1,7 +1,7 @@
 """
 Distillation Analysis
 =====================================================
-Comprehensive diagnostics for distillation quality:
+Diagnostics for distillation quality:
 
 1. DistillationProfiler: fidelity, diversity, agreement, latency
 2. Calibration: ECE, MCE, Brier Score, reliability diagrams

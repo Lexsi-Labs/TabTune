@@ -5,14 +5,13 @@ TabTune starts here: write a :class:`~tabtune.registry.spec.ModelSpec`, and the
 registry, validation, error messages, model cards, CLI listings and generated
 documentation tables all pick it up automatically.
 
-On epistemic honesty
---------------------
+Unverified metadata
+-------------------
 ``LicenseSpec.commercial_use_ok`` is tri-state. Where upstream terms are
 unambiguous we record ``True``/``False``. Where they are ambiguous, have
 changed recently, or we simply have not verified them, we record ``None``,
 which makes TabTune warn rather than block. Inventing a restriction is as
-wrong as ignoring one, and a library that silently guesses about licensing is
-worse than one that says "check this yourself".
+wrong as ignoring one.
 
 Likewise, envelope fields are left as ``None`` unless the limit is documented.
 An invented row cap would produce spurious warnings and train users to ignore

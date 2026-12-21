@@ -52,6 +52,6 @@ best = TimeSeriesPipeline.select(
     candidates=["SeasonalNaive", "Naive", "Drift", "WindowAverage"],
     windows=2,
 )
-logger.info(f"\n✅ select() chose {best.model_name}")
+logger.info(f"\nselect() chose {best.model_name}")
 log_table(logger, "Selected models", list((best.selection_[["Rank", "Model", "wql", "mase"]]).columns), (best.selection_[["Rank", "Model", "wql", "mase"]]).itertuples(index=False, name=None))
 best.evaluate(actual)

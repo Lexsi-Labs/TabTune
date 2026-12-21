@@ -1532,7 +1532,7 @@ class TabularPipeline:
         because both reuse :func:`tabtune.evaluation.metrics.calibration_metrics`.
         When a calibration split is also given, a conformal predictor is fitted
         on it and evaluated on the test split, adding ``coverage``,
-        ``avg_set_size``, ``sscs`` (size-stratified coverage - the honest
+        ``avg_set_size``, ``sscs`` (size-stratified coverage, a
         conditional-coverage diagnostic) and ``alpha``. For regression the
         calibration split is required and the report contains ``coverage``,
         ``avg_width`` and ``alpha`` instead.
@@ -2329,7 +2329,7 @@ class TabularPipeline:
 
     def _calculate_regression_metrics(self, y_true, y_pred):
         """
-        Helper method to calculate comprehensive regression metrics.
+        Compute the regression metrics.
         
         Args:
             y_true: True target values

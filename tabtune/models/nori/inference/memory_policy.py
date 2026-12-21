@@ -136,7 +136,7 @@ KV_TENSORS_PER_ROW = 2
 INT8_BYTES_PER_ELEMENT = 1
 
 #: Width of the fp32 absmax scale int8 quantization adds, one per head_dim vector.
-#: Counting it keeps the resident threshold honest: against bf16 the real saving is
+#: Counting it keeps the resident threshold accurate: against bf16 the real saving is
 #: ~1.9x, not the 4x that holds only against fp32.
 INT8_SCALE_BYTES = 4
 

@@ -349,9 +349,9 @@ class PredictLM:
         Cls: returns the predicted class labels (in original label set).
 
         When loaded from a published HF repo and `auto_duo=True` (default),
-        this transparently runs the Duo+TTT ship recipe (Mini + Base
-        ensemble with test-time training, 0.751 cls / 0.609 reg on the
-        locked 25-dataset OpenML eval). Set `auto_duo=False` at load time
+        this runs the released Duo + TTT configuration (a Mini + Base
+        ensemble with test-time training; 0.751 classification / 0.609
+        regression on the 25-dataset OpenML evaluation). Set `auto_duo=False` at load time
         to disable and get raw single-model in-context prediction.
         """
         if self._can_auto_duo():
@@ -373,7 +373,7 @@ class PredictLM:
         return out.probabilities
 
     # ──────────────────────────────────────────────────────────────
-    # Auto-Duo: silently use the published Duo+TTT ship recipe on .predict()
+    # Auto-Duo: .predict() uses the released Duo + TTT configuration
     # ──────────────────────────────────────────────────────────────
 
     def _can_auto_duo(self) -> bool:
@@ -395,7 +395,7 @@ class PredictLM:
         return self._partner_cached
 
     def _predict_auto_duo(self, X_test: np.ndarray, return_probs: bool = False):
-        """Run the published Duo+TTT ship recipe under the hood."""
+        """Predict with the released Duo + TTT configuration."""
         partner = self._get_or_load_partner()
         # Figure out which is the Mini-side and which is the Base-side so
         # `w` (Mini weight) lands on the right model. Reuses the module-
@@ -731,7 +731,7 @@ def duo_ttt_predict(
     task_type: str = "auto",
     return_probs: bool = False,
 ) -> np.ndarray:
-    """The published PredictLM v1 ship recipe: Duo (Mini + Base) + TTT.
+    """The released PredictLM v1 configuration: Duo (Mini + Base) + TTT.
 
     For each task:
       1. TTT-finetune Mini on (X_train, y_train) → softmax probs on X_test.

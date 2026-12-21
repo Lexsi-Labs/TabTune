@@ -62,7 +62,7 @@ logger = logging.getLogger('tabtune')
 logger.info("="*80)
 logger.info("EXAMPLE 3: Fine-Tuning Strategies Comparison")
 logger.info("="*80)
-logger.info("\n📊 Loading Telco Customer Churn Dataset (OpenML ID: 42178)...")
+logger.info("\nLoading Telco Customer Churn Dataset (OpenML ID: 42178)...")
 logger.info("   Industry: Telecom")
 logger.info("   Task: Predict customer churn")
 logger.info("   Note: Imbalanced dataset - good for strategy comparison")
@@ -78,27 +78,27 @@ try:
     if not isinstance(y, pd.Series):
         y = pd.Series(y, name='target')
     
-    logger.info(f"✅ Successfully loaded dataset: {dataset.name}")
+    logger.info(f"Successfully loaded dataset: {dataset.name}")
     logger.info(f"   - Features: {X.shape[1]}")
     logger.info(f"   - Samples: {X.shape[0]}")
     logger.info(f"   - Target classes: {len(np.unique(y))}")
     logger.info(f"   - Target distribution: {dict(y.value_counts())}")
     
 except Exception as e:
-    logger.error(f"❌ Failed to load OpenML dataset: {e}")
+    logger.error(f"Failed to load OpenML dataset: {e}")
     logger.info("Falling back to sklearn breast cancer dataset...")
     from sklearn.datasets import load_breast_cancer
     data = load_breast_cancer()
     X = pd.DataFrame(data.data, columns=data.feature_names)
     y = pd.Series(data.target, name='target')
-    logger.info("✅ Loaded fallback dataset")
+    logger.info("Loaded fallback dataset")
 
 # Split data
 X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=0.25, random_state=42, stratify=y
 )
 
-logger.info(f"\n📊 Data split: {X_train.shape[0]} train, {X_test.shape[0]} test samples")
+logger.info(f"\nData split: {X_train.shape[0]} train, {X_test.shape[0]} test samples")
 
 # ============================================================================
 # DEMONSTRATION: Four Fine-Tuning Strategies
@@ -117,13 +117,13 @@ results = {}
 logger.info("\n" + "="*80)
 logger.info("STRATEGY 1: Inference (Zero-Shot Learning)")
 logger.info("="*80)
-logger.info("\n📝 What it does:")
+logger.info("\nWhat it does:")
 logger.info("   - Uses pre-trained weights directly")
 logger.info("   - No training/fine-tuning performed")
 logger.info("   - Fastest approach")
 logger.info("   - Best for: Quick experiments, baseline comparison")
 
-logger.info("\n🔄 Initializing inference pipeline...")
+logger.info("\nInitializing inference pipeline...")
 pipeline_inference = TabularPipeline(
     model_name='TabICL',
     task_type='classification',
@@ -131,10 +131,10 @@ pipeline_inference = TabularPipeline(
     tuning_params={'device': 'cuda' if torch.cuda.is_available() else 'cpu'}
 )
 
-logger.info("✅ Inference pipeline initialized")
-logger.info("🔄 Fitting (just setting up inference context, no training)...")
+logger.info("Inference pipeline initialized")
+logger.info("Fitting (just setting up inference context, no training)...")
 pipeline_inference.fit(X_train, y_train)
-logger.info("📊 Evaluating...")
+logger.info("Evaluating...")
 metrics_inference = pipeline_inference.evaluate(X_test, y_test)
 results['Inference'] = metrics_inference
 logger.info(f"   Accuracy: {metrics_inference.get('accuracy', 0):.4f}")
@@ -146,14 +146,14 @@ logger.info(f"   Accuracy: {metrics_inference.get('accuracy', 0):.4f}")
 logger.info("\n" + "="*80)
 logger.info("STRATEGY 2: Meta-Learning Fine-Tuning")
 logger.info("="*80)
-logger.info("\n📝 What it does:")
+logger.info("\nWhat it does:")
 logger.info("   - Episodic training that mimics in-context learning")
 logger.info("   - Creates support/query splits from training data")
 logger.info("   - Trains model to learn from examples in-context")
 logger.info("   - Best for: ICL models (TabICL, OrionMSP, TabDPT, Mitra)")
 logger.info("   - Recommended: Default for ICL models")
 
-logger.info("\n🔄 Initializing meta-learning pipeline...")
+logger.info("\nInitializing meta-learning pipeline...")
 pipeline_meta = TabularPipeline(
     model_name='TabICL',
     task_type='classification',
@@ -170,10 +170,10 @@ pipeline_meta = TabularPipeline(
     }
 )
 
-logger.info("✅ Meta-learning pipeline initialized")
-logger.info("🔄 Fitting with meta-learning (episodic training)...")
+logger.info("Meta-learning pipeline initialized")
+logger.info("Fitting with meta-learning (episodic training)...")
 pipeline_meta.fit(X_train, y_train)
-logger.info("📊 Evaluating...")
+logger.info("Evaluating...")
 metrics_meta = pipeline_meta.evaluate(X_test, y_test)
 results['Meta-Learning'] = metrics_meta
 logger.info(f"   Accuracy: {metrics_meta.get('accuracy', 0):.4f}")
@@ -185,13 +185,13 @@ logger.info(f"   Accuracy: {metrics_meta.get('accuracy', 0):.4f}")
 logger.info("\n" + "="*80)
 logger.info("STRATEGY 3: Supervised Fine-Tuning (SFT)")
 logger.info("="*80)
-logger.info("\n📝 What it does:")
+logger.info("\nWhat it does:")
 logger.info("   - Standard supervised training on batches")
 logger.info("   - Uses all training data in each epoch")
 logger.info("   - More traditional fine-tuning approach")
 logger.info("   - Best for: When you want standard supervised learning")
 
-logger.info("\n🔄 Initializing SFT pipeline...")
+logger.info("\nInitializing SFT pipeline...")
 pipeline_sft = TabularPipeline(
     model_name='TabICL',
     task_type='classification',
@@ -206,10 +206,10 @@ pipeline_sft = TabularPipeline(
     }
 )
 
-logger.info("✅ SFT pipeline initialized")
-logger.info("🔄 Fitting with SFT (supervised training on batches)...")
+logger.info("SFT pipeline initialized")
+logger.info("Fitting with SFT (supervised training on batches)...")
 pipeline_sft.fit(X_train, y_train)
-logger.info("📊 Evaluating...")
+logger.info("Evaluating...")
 metrics_sft = pipeline_sft.evaluate(X_test, y_test)
 results['SFT'] = metrics_sft
 logger.info(f"   Accuracy: {metrics_sft.get('accuracy', 0):.4f}")
@@ -221,14 +221,14 @@ logger.info(f"   Accuracy: {metrics_sft.get('accuracy', 0):.4f}")
 logger.info("\n" + "="*80)
 logger.info("STRATEGY 4: Parameter-Efficient Fine-Tuning (PEFT/LoRA)")
 logger.info("="*80)
-logger.info("\n📝 What it does:")
+logger.info("\nWhat it does:")
 logger.info("   - Uses LoRA (Low-Rank Adaptation) adapters")
 logger.info("   - Only trains a small subset of parameters")
 logger.info("   - Reduces memory usage by 60-80%")
 logger.info("   - Best for: Large models, limited GPU memory")
 logger.info("   - Trade-off: Slightly lower performance, much less memory")
 
-logger.info("\n🔄 Initializing PEFT pipeline...")
+logger.info("\nInitializing PEFT pipeline...")
 pipeline_peft = TabularPipeline(
     model_name='TabICL',
     task_type='classification',
@@ -251,11 +251,11 @@ pipeline_peft = TabularPipeline(
     }
 )
 
-logger.info("✅ PEFT pipeline initialized")
-logger.info("   💾 Memory efficient: Only ~20% of parameters trained")
-logger.info("🔄 Fitting with PEFT (memory-efficient training)...")
+logger.info("PEFT pipeline initialized")
+logger.info("   Memory efficient: Only ~20% of parameters trained")
+logger.info("Fitting with PEFT (memory-efficient training)...")
 pipeline_peft.fit(X_train, y_train)
-logger.info("📊 Evaluating...")
+logger.info("Evaluating...")
 metrics_peft = pipeline_peft.evaluate(X_test, y_test)
 results['PEFT'] = metrics_peft
 logger.info(f"   Accuracy: {metrics_peft.get('accuracy', 0):.4f}")
@@ -267,14 +267,14 @@ logger.info(f"   Accuracy: {metrics_peft.get('accuracy', 0):.4f}")
 logger.info("\n" + "="*80)
 logger.info("SUMMARY: Fine-Tuning Strategy Comparison")
 logger.info("="*80)
-logger.info("\n📊 Performance Comparison:")
+logger.info("\nPerformance Comparison:")
 
 for strategy, metrics in results.items():
     acc = metrics.get('accuracy', 0)
     f1 = metrics.get('f1_score', 0)
     logger.info(f"   {strategy:15s} - Accuracy: {acc:.4f}, F1-Score: {f1:.4f}")
 
-logger.info("\n✨ When to Use Each Strategy:")
+logger.info("\nWhen to Use Each Strategy:")
 logger.info("\n   1. Inference:")
 logger.info("      - Quick baseline/experiments")
 logger.info("      - No training time available")
@@ -294,5 +294,5 @@ logger.info("      - Want to fine-tune with minimal resources")
 logger.info("      - Can combine with meta-learning or SFT")
 
 logger.info("\n" + "="*80)
-logger.info("✅ Example 3 Complete: Fine-Tuning Strategies Demonstration")
+logger.info("Example 3 Complete: Fine-Tuning Strategies Demonstration")
 logger.info("="*80)

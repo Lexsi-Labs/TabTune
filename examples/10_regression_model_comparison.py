@@ -55,7 +55,7 @@ logger = logging.getLogger('tabtune')
 logger.info("="*80)
 logger.info("EXAMPLE 11: Regression Model Comparison with TabularLeaderboard")
 logger.info("="*80)
-logger.info("\\n📊 Loading California Housing Dataset...")
+logger.info("\\nLoading California Housing Dataset...")
 logger.info("   Task: Predict median house value (Continuous Target)")
 
 try:
@@ -67,13 +67,13 @@ try:
     X = X.iloc[:2000]
     y = y.iloc[:2000]
     
-    logger.info(f"✅ Successfully loaded dataset: California Housing")
+    logger.info(f"Successfully loaded dataset: California Housing")
     logger.info(f"   - Features: {X.shape[1]}")
     logger.info(f"   - Samples: {X.shape[0]}")
     logger.info(f"   - Target Range: [{y.min():.2f}, {y.max():.2f}]")
     
 except Exception as e:
-    logger.error(f"❌ Failed to load dataset: {e}")
+    logger.error(f"Failed to load dataset: {e}")
     sys.exit(1)
 
 # Split data
@@ -95,7 +95,7 @@ logger.info("="*80)
 
 logger.info("\\n1️⃣  Initializing TabularLeaderboard for Regression...")
 leaderboard = TabularLeaderboard(X_train, X_test, y_train, y_test, task_type='regression')
-logger.info("✅ Leaderboard initialized")
+logger.info("Leaderboard initialized")
 
 # ============================================================================
 # Step 2: Add Regression Models to Compare
@@ -143,14 +143,14 @@ leaderboard.add_model(
     model_params={}
 )
 
-logger.info("\\n✅ All regression models added to leaderboard")
+logger.info("\\nAll regression models added to leaderboard")
 
 # ============================================================================
 # Step 3: Run the Leaderboard
 # ============================================================================
 
 logger.info("\\n3️⃣  Running leaderboard (training and evaluating all models)...")
-logger.info("   ⏳ This may take a few minutes as it streams through Context sets...\\n")
+logger.info("   This may take a few minutes as it streams through Context sets...\\n")
 
 # Run the leaderboard, ranking by R2 Score (higher is better)
 # Other options: 'rmse', 'mae'
@@ -162,7 +162,7 @@ results_df = leaderboard.run(rank_by='r2')
 
 logger.info("\\n4️⃣  Leaderboard Results:")
 logger.info("="*80)
-logger.info("\\n📊 Models ranked by R2 Score (best to worst):\\n")
+logger.info("\\nModels ranked by R2 Score (best to worst):\\n")
 
 for idx, row in results_df.iterrows():
     rank = idx + 1
@@ -176,5 +176,5 @@ for idx, row in results_df.iterrows():
     logger.info(f"      R2: {r2:.4f} | RMSE: {rmse:.4f} | MAE: {mae:.4f}")
 
 logger.info("\\n" + "="*80)
-logger.info("✅ Example 11 Complete: Regression Model Comparison Demonstration")
+logger.info("Example 11 Complete: Regression Model Comparison Demonstration")
 logger.info("="*80)

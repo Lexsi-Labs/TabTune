@@ -111,7 +111,7 @@ class MondrianConformalClassifier:
             :meth:`predict_set`).
         min_stratum_size: Strata with fewer calibration points fall back to
             the marginal threshold (logged). ``0`` disables the fallback, in
-            which case a tiny stratum gets the honest ``+inf`` threshold.
+            which case a tiny stratum gets the conservative ``+inf`` threshold.
         n_bins: ``condition='difficulty'`` only - number of quantile bins.
 
     Attributes:

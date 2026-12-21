@@ -21,9 +21,9 @@ MODELS = ["Naive", "Drift", {"model_name": "TabularTS-GBM", "model_params": {"ma
 
 logger.info("\n1️⃣  Benchmarking on the built-in synthetic datasets...")
 results = TimeSeriesBenchmark(MODELS, windows=2).run()
-log_table(logger, "📊 Leaderboard (MASE)", list((results.leaderboard("mase")).columns), (results.leaderboard("mase")).itertuples(index=False, name=None))
-log_table(logger, "📊 Paired tests (MASE)", list((results.pairwise_tests("mase")).columns), (results.pairwise_tests("mase")).itertuples(index=False, name=None))
-log_table(logger, "📊 Per-dataset scores (MASE)", list((results.task_scores("mase").round(3).reset_index()).columns), (results.task_scores("mase").round(3).reset_index()).itertuples(index=False, name=None))
+log_table(logger, "Leaderboard (MASE)", list((results.leaderboard("mase")).columns), (results.leaderboard("mase")).itertuples(index=False, name=None))
+log_table(logger, "Paired tests (MASE)", list((results.pairwise_tests("mase")).columns), (results.pairwise_tests("mase")).itertuples(index=False, name=None))
+log_table(logger, "Per-dataset scores (MASE)", list((results.task_scores("mase").round(3).reset_index()).columns), (results.task_scores("mase").round(3).reset_index()).itertuples(index=False, name=None))
 
 # Your own data: any long frame with a schema and a horizon per dataset.
 own = {
@@ -39,4 +39,4 @@ log_table(logger, "Single-dataset results", list((single.raw[["dataset", "model"
 
 with tempfile.TemporaryDirectory() as directory:
     results.save(directory, metric="mase")
-    logger.info(f"\n💾 Saved files: {sorted(path.name for path in Path(directory).iterdir())}")
+    logger.info(f"\nSaved files: {sorted(path.name for path in Path(directory).iterdir())}")

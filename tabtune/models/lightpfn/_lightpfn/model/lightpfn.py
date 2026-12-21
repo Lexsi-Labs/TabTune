@@ -64,7 +64,7 @@ def _rot_cache_put(cache, key, entry, nbytes):
 
 @dataclass
 class Config:
-    """Opt-in architecture ablations; default parameters/state names are r2-exact.
+    """Opt-in architecture options; the defaults match the released checkpoints parameter for parameter.
 
     Budget recipes at the default widths (trainable parameters, buffers excluded):
       B1 cell_embed='rbf', icl_ff_reallocation=4: 4,777,024.
@@ -118,7 +118,7 @@ class Config:
     ckpt_cells_threshold: int = 0        # "auto": checkpoint cell stages above this B*N*M (0 = auto by col_dim)
     ckpt_refine_threshold: int = 0       # "auto": checkpoint refine above this B*N*M (0 = 2x cell threshold)
     ckpt_icl_rows_threshold: int = 0     # "auto": checkpoint ICL blocks above this B*N (0 = 16k dense / 80k subquad)
-    # Column tokens every `token_stride` features (v2 ablation, 2026-11-11): token t embeds the features
+    # Column tokens every `token_stride` features: token t embeds the features
     # stride*t + group_offsets (circular), so the cell stages see ceil(m / stride) tokens. 1 = one token per
     # feature (the released models). This is the inference default; training passes a stride per micro-batch.
     token_stride: int = 1

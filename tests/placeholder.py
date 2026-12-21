@@ -174,7 +174,7 @@ def test_leaderboard():
 
 def main():
     """Run all tests"""
-    print("TabTune Comprehensive Test Suite")
+    print("TabTune Test Suite")
     print("=" * 50)
     
     tests = [

@@ -1,10 +1,10 @@
-"""Uncertainty quantification: coverage you can promise, not just probabilities.
+"""Uncertainty quantification: prediction sets with guaranteed coverage.
 
 A tabular foundation model's ``predict_proba`` is an in-context softmax that was
 never calibrated to your dataset. This example shows the two model-agnostic
 fixes ``tabtune.uncertainty`` ships in 0.2.0 — split conformal prediction
 (sets/intervals with a distribution-free marginal coverage guarantee) and
-post-hoc recalibration — and the honest failure mode marginal coverage hides.
+post-hoc recalibration - and the failure mode that marginal coverage hides.
 
 It uses scikit-learn estimators so it runs in seconds without downloading any
 foundation-model weights; every wrapper here consumes only
@@ -63,7 +63,7 @@ print(f"threshold q_hat = {cp.q_hat_:.4f}  (from n_cal = {cp.n_cal_})")
 print(f"empirical coverage = {measured['coverage']:.3f}  (target >= 0.90)")
 print(f"avg set size       = {measured['avg_set_size']:.2f}  of {sets.shape[1]} classes")
 print("set-size histogram :", dict(zip(*np.unique(sizes, return_counts=True), strict=True)))
-print("\nA set is the honest answer to 'which labels can you not rule out at 90%?'.")
+print("\nA set answers 'which labels can you not rule out at 90%?'.")
 
 
 # --------------------------------------------------------------------------
@@ -147,7 +147,7 @@ available the swap is one line:
     pipe.uncertainty_report(X_test, y_test, X_cal=X_cal, y_cal=y_cal)
     ConformalClassifier(pipe, alpha=0.1).calibrate(X_cal, y_cal).predict_set(X_test)
 
-One honest caveat for in-context models: the "training data" IS the support
+One caveat for in-context models: the "training data" IS the support
 set. The wrapper detects a re-used training frame by fingerprint and raises,
 because a guarantee calibrated on support rows would be void.""")
 

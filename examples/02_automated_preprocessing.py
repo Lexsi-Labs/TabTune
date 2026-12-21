@@ -56,7 +56,7 @@ logger = logging.getLogger('tabtune')
 logger.info("="*80)
 logger.info("EXAMPLE 2: Automated Model-Aware Preprocessing")
 logger.info("="*80)
-logger.info("\n📊 Loading Pima Indians Diabetes Dataset (OpenML ID: 37)...")
+logger.info("\nLoading Pima Indians Diabetes Dataset (OpenML ID: 37)...")
 logger.info("   Industry: Healthcare")
 logger.info("   Task: Predict diabetes diagnosis")
 logger.info("   Challenge: Mixed data types, missing values")
@@ -73,7 +73,7 @@ try:
     if not isinstance(y, pd.Series):
         y = pd.Series(y, name='target')
     
-    logger.info(f"✅ Successfully loaded dataset: {dataset.name}")
+    logger.info(f"Successfully loaded dataset: {dataset.name}")
     logger.info(f"   - Features: {X.shape[1]} (mixed numerical/categorical)")
     logger.info(f"   - Samples: {X.shape[0]}")
     logger.info(f"   - Missing values: {X.isnull().sum().sum()}")
@@ -81,20 +81,20 @@ try:
     logger.info(f"   - Target distribution: {dict(y.value_counts())}")
     
 except Exception as e:
-    logger.error(f"❌ Failed to load OpenML dataset: {e}")
+    logger.error(f"Failed to load OpenML dataset: {e}")
     logger.info("Falling back to sklearn breast cancer dataset...")
     from sklearn.datasets import load_breast_cancer
     data = load_breast_cancer()
     X = pd.DataFrame(data.data, columns=data.feature_names)
     y = pd.Series(data.target, name='target')
-    logger.info("✅ Loaded fallback dataset")
+    logger.info("Loaded fallback dataset")
 
 # Split data
 X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=0.25, random_state=42, stratify=y
 )
 
-logger.info(f"\n📊 Data split: {X_train.shape[0]} train, {X_test.shape[0]} test samples")
+logger.info(f"\nData split: {X_train.shape[0]} train, {X_test.shape[0]} test samples")
 
 # ============================================================================
 # DEMONSTRATION: Automatic Preprocessing for Different Models
@@ -103,11 +103,11 @@ logger.info(f"\n📊 Data split: {X_train.shape[0]} train, {X_test.shape[0]} tes
 logger.info("\n" + "="*80)
 logger.info("KEY DEMONSTRATION: Automatic Model-Aware Preprocessing")
 logger.info("="*80)
-logger.info("\n🎯 Different models require different preprocessing:")
+logger.info("\nDifferent models require different preprocessing:")
 logger.info("   - TabPFN: Needs integer-encoded categoricals, specific scaling")
 logger.info("   - ContextTab: Needs text embeddings, different encoding")
 logger.info("   - ICL Models (TabICL/OrionMSP): Need specific padding, encoding")
-logger.info("\n✨ TabTune handles all of this automatically!\n")
+logger.info("\nTabTune handles all of this automatically!\n")
 
 # ============================================================================
 # Example 1: TabPFN - Automatic Preprocessing
@@ -117,7 +117,7 @@ logger.info("\n" + "="*80)
 logger.info("MODEL 1: TabPFN - Automatic Preprocessing")
 logger.info("="*80)
 
-logger.info("\n📝 TabPFN requires:")
+logger.info("\nTabPFN requires:")
 logger.info("   - Categorical features: Integer encoding")
 logger.info("   - Numerical features: Standard scaling")
 logger.info("   - Feature padding to specific dimensions")
@@ -130,8 +130,8 @@ pipeline_tabpfn = TabularPipeline(
     tuning_params={'device': 'cuda' if torch.cuda.is_available() else 'cpu'}
 )
 
-logger.info("\n✅ Initialized TabPFN pipeline")
-logger.info("   ⚙️  DataProcessor will automatically:")
+logger.info("\nInitialized TabPFN pipeline")
+logger.info("   DataProcessor will automatically:")
 logger.info("      - Detect categorical vs numerical features")
 logger.info("      - Apply integer encoding for categoricals")
 logger.info("      - Apply appropriate scaling for numericals")
@@ -139,12 +139,12 @@ logger.info("      - Handle missing values")
 logger.info("      - Pad features to TabPFN's required dimensions")
 
 # Fit - preprocessing happens automatically during fit()
-logger.info("\n🔄 Fitting TabPFN (preprocessing happens automatically)...")
+logger.info("\nFitting TabPFN (preprocessing happens automatically)...")
 pipeline_tabpfn.fit(X_train, y_train)
-logger.info("✅ Fit complete - all preprocessing was automatic!")
+logger.info("Fit complete - all preprocessing was automatic!")
 
 # Evaluate
-logger.info("\n📊 Evaluating TabPFN...")
+logger.info("\nEvaluating TabPFN...")
 metrics_tabpfn = pipeline_tabpfn.evaluate(X_test, y_test)
 logger.info(f"   Accuracy: {metrics_tabpfn.get('accuracy', 0):.4f}")
 
@@ -156,7 +156,7 @@ logger.info("\n" + "="*80)
 logger.info("MODEL 2: TabICL - Different Automatic Preprocessing")
 logger.info("="*80)
 
-logger.info("\n📝 TabICL requires:")
+logger.info("\nTabICL requires:")
 logger.info("   - Different categorical encoding (compatible with ICL)")
 logger.info("   - Feature padding for in-context learning")
 logger.info("   - Support/query split formatting")
@@ -169,20 +169,20 @@ pipeline_tabicl = TabularPipeline(
     tuning_params={'device': 'cuda' if torch.cuda.is_available() else 'cpu'}
 )
 
-logger.info("\n✅ Initialized TabICL pipeline")
-logger.info("   ⚙️  DataProcessor will automatically:")
+logger.info("\nInitialized TabICL pipeline")
+logger.info("   DataProcessor will automatically:")
 logger.info("      - Apply ICL-compatible preprocessing")
 logger.info("      - Handle categorical encoding differently than TabPFN")
 logger.info("      - Format data for in-context learning")
 logger.info("      - Handle missing values")
 
 # Fit - different preprocessing happens automatically
-logger.info("\n🔄 Fitting TabICL (different automatic preprocessing)...")
+logger.info("\nFitting TabICL (different automatic preprocessing)...")
 pipeline_tabicl.fit(X_train, y_train)
-logger.info("✅ Fit complete - ICL-specific preprocessing was automatic!")
+logger.info("Fit complete - ICL-specific preprocessing was automatic!")
 
 # Evaluate
-logger.info("\n📊 Evaluating TabICL...")
+logger.info("\nEvaluating TabICL...")
 metrics_tabicl = pipeline_tabicl.evaluate(X_test, y_test)
 logger.info(f"   Accuracy: {metrics_tabicl.get('accuracy', 0):.4f}")
 
@@ -194,7 +194,7 @@ logger.info("\n" + "="*80)
 logger.info("MODEL 3: Customizing Preprocessing (When Needed)")
 logger.info("="*80)
 
-logger.info("\n📝 Sometimes you want to customize preprocessing:")
+logger.info("\nSometimes you want to customize preprocessing:")
 logger.info("   - Different imputation strategy")
 logger.info("   - Different scaling method")
 logger.info("   - Feature selection")
@@ -213,19 +213,19 @@ pipeline_custom = TabularPipeline(
     }
 )
 
-logger.info("\n✅ Initialized OrionMSP with custom preprocessing")
-logger.info("   ⚙️  Custom parameters override defaults:")
+logger.info("\nInitialized OrionMSP with custom preprocessing")
+logger.info("   Custom parameters override defaults:")
 logger.info("      - Imputation: median (instead of default)")
 logger.info("      - Scaling: robust (instead of default)")
 logger.info("      - Resampling: disabled")
 
 # Fit with custom preprocessing
-logger.info("\n🔄 Fitting with custom preprocessing...")
+logger.info("\nFitting with custom preprocessing...")
 pipeline_custom.fit(X_train, y_train)
-logger.info("✅ Fit complete with custom preprocessing!")
+logger.info("Fit complete with custom preprocessing!")
 
 # Evaluate
-logger.info("\n📊 Evaluating with custom preprocessing...")
+logger.info("\nEvaluating with custom preprocessing...")
 metrics_custom = pipeline_custom.evaluate(X_test, y_test)
 logger.info(f"   Accuracy: {metrics_custom.get('accuracy', 0):.4f}")
 
@@ -236,16 +236,16 @@ logger.info(f"   Accuracy: {metrics_custom.get('accuracy', 0):.4f}")
 logger.info("\n" + "="*80)
 logger.info("SUMMARY: Benefits of Automated Preprocessing")
 logger.info("="*80)
-logger.info("\n✨ Key Takeaways:")
+logger.info("\nKey Takeaways:")
 logger.info("   1. No manual preprocessing code needed - TabTune handles it")
 logger.info("   2. Model-aware: Different models get appropriate preprocessing")
 logger.info("   3. Customizable: Override defaults when needed via processor_params")
 logger.info("   4. Consistent: Same preprocessing pipeline for train/test")
-logger.info("\n📊 Performance Comparison:")
+logger.info("\nPerformance Comparison:")
 logger.info(f"   TabPFN (auto)    - Accuracy: {metrics_tabpfn.get('accuracy', 0):.4f}")
 logger.info(f"   TabICL (auto)    - Accuracy: {metrics_tabicl.get('accuracy', 0):.4f}")
 logger.info(f"   OrionMSP (custom)- Accuracy: {metrics_custom.get('accuracy', 0):.4f}")
 
 logger.info("\n" + "="*80)
-logger.info("✅ Example 2 Complete: Automated Preprocessing Demonstration")
+logger.info("Example 2 Complete: Automated Preprocessing Demonstration")
 logger.info("="*80)

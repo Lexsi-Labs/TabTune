@@ -61,7 +61,7 @@ logger.info("\n2️⃣  TabularTS-GBM with past and known covariates...")
 informed = TimeSeriesPipeline("TabularTS-GBM", forecast_params={"prediction_length": 24})
 informed.fit(history, with_covariates, future_df=future_df)
 informed_mase = informed.evaluate(actual)["mase"]
-logger.info(f"\n✅ MASE: target only {plain_mase:.3f}, with covariates {informed_mase:.3f}")
+logger.info(f"\nMASE: target only {plain_mase:.3f}, with covariates {informed_mase:.3f}")
 
 logger.info("\n3️⃣  Chronos-2 joint forecast of two targets...")
 

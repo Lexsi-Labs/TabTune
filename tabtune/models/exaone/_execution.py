@@ -765,7 +765,7 @@ class _InferenceExecutor:
         create headroom before anything overflows, not after. Chunking is the
         only recovery there is: the forward is planned once and an OOM is raised
         to the caller. ``FULL_FEATURE_ATTENTION_ROWS`` means "no chunk"; a chunk
-        of 1 that is still rejected is returned so the caller surfaces the honest
+        of 1 that is still rejected is returned so the caller surfaces the
         ceiling failure through the ordinary plan path rather than here.
         """
         rows = support_count + 1  # support-dominated joined build
