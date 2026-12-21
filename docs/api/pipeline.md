@@ -188,7 +188,7 @@ print(f"Unique classes: {np.unique(predictions)}")
 Get probability predictions for classification.
 
 ```python
-probabilities = pipeline.predict_proba(X_test: pd.DataFrame) -> np.ndarray
+probabilities = pipeline.predict_proba(X_test)
 ```
 
 #### Parameters
@@ -202,13 +202,19 @@ probabilities = pipeline.predict_proba(X_test: pd.DataFrame) -> np.ndarray
 #### Notes
 
 - Each row sums to 1.0
-- Column order matches label encoder classes
+- The columns follow the fitted classification model's class order
 - Required for ROC AUC calculation
 
 #### Example
 
+For an xRFM pipeline fitted on `X_train` and `y_train`, the sorted unique training labels give the column order. For example, training labels `41` and `-7` give columns for `-7` and `41`, in that order.
+
 ```python
+import numpy as np
+
 probabilities = pipeline.predict_proba(X_test)
+class_labels = np.unique(y_train)
+print(f"Class labels by column: {class_labels}")
 print(f"Probabilities shape: {probabilities.shape}")
 print(f"Row sums: {probabilities.sum(axis=1)}")  # Should be ~1.0
 ```
