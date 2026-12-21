@@ -105,14 +105,6 @@ them. `finetune_report_` records which happened. Most of these models ship infer
 only, and Nori's upstream fine-tuning is a hosted service. In TabTune all of them train
 locally.
 
-**Fixed while vendoring.**
-- PredictLM-mini's upstream loader builds 16 blocks but loads only 8, so its predictions
-  depended on the torch seed. TabTune's loader loads it correctly.
-- Nori's download counter and `trust_remote_code=True` are gone.
-- All checkpoints load with `weights_only=True` and are pinned to a revision.
-- TabDPT's weight licence is now verified as Apache-2.0, so it appears in
-  `license_mode="commercial"` and in the `commercial_safe` preset.
-
 ### ⏱️ Time series: Chronos-3 and ChakraTS
 
 | Model | `model_name` | From | Weights |
@@ -172,10 +164,6 @@ On CPU, a fitted XRFM model streamed 1,000,000 rows from Parquet to Parquet in 1
 - **Time series too.** `ScaledForecaster` plans context from each model's limit (32,768 steps
   for Chronos-3 and ChakraTS), batches and shards items over GPUs under the same OOM ladder,
   returns exactly what one unbatched `predict` would, and streams long-format files.
-
-Walk through it on a 581k-row table in the
-[Scale Engine notebook](examples/notebooks/scale_engine.ipynb)
-([open in Colab](https://colab.research.google.com/github/Lexsi-Labs/tabtune/blob/main/examples/notebooks/scale_engine.ipynb)).
 
 ### 🧩 Ensembling, resampling and uncertainty
 
@@ -1292,7 +1280,7 @@ Example notebooks showcasing the library's features in depth. Runnable scripts f
 | 16 | Causal Inference | Estimate Treatment Effect using TFMs |[![Open In Colab](https://img.shields.io/badge/Open%20in%20Colab-F9AB00?style=for-the-badge&logo=googlecolab&logoColor=white)](https://colab.research.google.com/drive/1CWYo3ynOxw0ysV4iDz_8VNCBjMK3WIyd?usp=sharing)| 
 | 17 | EXAONE Model | End-to-end usecase of the EXAONE Model |[![Open In Colab](https://img.shields.io/badge/Open%20in%20Colab-F9AB00?style=for-the-badge&logo=googlecolab&logoColor=white)](https://colab.research.google.com/drive/1RR-mhJkGW0xpAU0si76ru-1NuggPKDNH#scrollTo=89s93vNcnSk0)|
 | 18 | Timestral | End-to-end usecase of Timestral (by Mistral AI) |[![Open In Colab](https://img.shields.io/badge/Open%20in%20Colab-F9AB00?style=for-the-badge&logo=googlecolab&logoColor=white)](https://colab.research.google.com/drive/1rlXvhfq84QPOHpRemZMiB19NOUUsPZgb)| 
-| 19 | Scale Engine | TabICLv2 on a 581k-row table, strategy race and 1M-row streaming |[![Open In Colab](https://img.shields.io/badge/Open%20in%20Colab-F9AB00?style=for-the-badge&logo=googlecolab&logoColor=white)](https://colab.research.google.com/github/Lexsi-Labs/tabtune/blob/main/examples/notebooks/scale_engine.ipynb)|
+| 19 | Scale Engine | TabICLv2 on a 581k-row table, strategy race and 1M-row streaming |[![Open In Colab](https://img.shields.io/badge/Open%20in%20Colab-F9AB00?style=for-the-badge&logo=googlecolab&logoColor=white)]([https://colab.research.google.com/github/Lexsi-Labs/tabtune/blob/main/examples/notebooks/scale_engine.ipynb](https://colab.research.google.com/drive/1g7JnIR7prAiabnBUfqlc69EoHTHlNXBc?usp=sharing))|
 
 
 ### Time series
