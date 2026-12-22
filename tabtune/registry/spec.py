@@ -13,7 +13,7 @@ is cheap and does not pull in torch.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -403,10 +403,3 @@ def merge_alias_map(specs: Iterable[ModelSpec]) -> Mapping[str, str]:
                 )
             mapping[key] = spec.name
     return mapping
-
-
-def _as_frozenset(value: Sequence[str] | frozenset[str] | None) -> frozenset[str]:
-    """Coerce a strategy collection to a frozenset (helper for catalog authoring)."""
-    if value is None:
-        return frozenset()
-    return frozenset(value)

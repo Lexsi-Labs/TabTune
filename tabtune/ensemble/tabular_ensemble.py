@@ -422,36 +422,6 @@ class TabularEnsemble:
         if self.verbose:
             print(msg)
 
-    @staticmethod
-    def _encode_for_skip(
-        *dfs: pd.DataFrame,
-    ) -> Tuple[np.ndarray, ...]:
-        """Encode DataFrames into float numpy arrays for skip connections.
-
-        Uses :class:`OrdinalEncoder` fitted on the first DataFrame only
-        (no leakage).
-
-        Parameters
-        ----------
-        *dfs : DataFrames (train, val, test, ...)
-
-        Returns
-        -------
-        tuple of ndarrays
-        """
-        enc = OrdinalEncoder(
-            handle_unknown="use_encoded_value",
-            unknown_value=-1,
-            encoded_missing_value=-2,
-        )
-        results = []
-        for i, df in enumerate(dfs):
-            if i == 0:
-                results.append(enc.fit_transform(df).astype(float))
-            else:
-                results.append(enc.transform(df).astype(float))
-        return tuple(results)
-
     def _score_individual(
         self,
         output: np.ndarray,

@@ -802,12 +802,6 @@ class TuningManager:
         
 
 
-    def _maybe_save_epoch_ckpt(self, model, ckpt_dir, ckpt_epochs, epoch, prefix):
-        if ckpt_dir and (epoch in ckpt_epochs):
-            fname = f"{prefix}_epoch{epoch}.pt"
-            path = os.path.join(ckpt_dir, fname)
-            self._save_checkpoint(model, path)
-            
     def _save_checkpoint(self, model, path: str):
         logger.info(f"[TuningManager] Saving model checkpoint to {path}")
 
@@ -2318,179 +2312,6 @@ class TuningManager:
         logger.info("[TuningManager] XRFM regression fine-tuning complete")
         return model
 
-    def _finetune_tabicl_pure_sft(self, model: (TabICLClassifier, OrionMSPClassifier, OrionBixClassifier, OrionMSPv15Classifier) , X_train_processed, y_train_processed, params=None, peft_config=None):
-        """
-        PURE SFT FINE-TUNING (Not Recommended for TabICL)
-    
-        Standard supervised fine-tuning on full batches WITHOUT episodic structure.
-    
-        WARNING: This ignores TabICL's meta-learning design and may:
-        - Reduce generalization to new tasks
-        - Increase catastrophic forgetting
-        - Overfit to the specific target task
-    
-        Use ONLY for:
-        - Benchmarking against traditional fine-tuning
-        - Comparison studies
-        - Tasks where you explicitly want to sacrifice generalization for accuracy
-        """
-        logger.warning("[TuningManager] WARNING: Pure SFT on TabICL breaks its meta-learning design")
-        logger.warning("[TuningManager] This approach may reduce generalization to new tasks")
-        logger.info("[TuningManager] RECOMMENDATION: Use episodic or SFT-hybrid instead")
-        logger.info("[TuningManager] PROCEED: Using pure SFT (use only for comparisons)")
-    
-        config = {
-            "device": resolve_device('auto'),
-            "epochs": 10,
-            "learning_rate": 1e-5,
-            "batch_size": 32,
-            "show_progress": True,
-            "weight_decay": 1e-4,
-            "warmup_epochs": 1
-        }
-        if params:
-            config.update(params)
-        logger.debug(f"[TuningManager] Using config: {config}")
-    
-        device = torch.device(config["device"])
-        model.fit(X_train_processed, y_train_processed)
-        model._load_model()
-    
-        model.model_.to(device)
-        model.model_.train()
-        
-        C_out = None
-        with torch.no_grad():
-            X_np = X_train_processed if isinstance(X_train_processed, np.ndarray) else X_train_processed.to_numpy()
-            y_np = y_train_processed if isinstance(y_train_processed, np.ndarray) else y_train_processed.to_numpy()
-
-            
-            s_sz = int(config.get("support_size", 48))
-            q_sz = int(config.get("query_size", 32))
-            need = s_sz + q_sz
-
-            cls, idx = None, None
-            for c in np.unique(y_np):
-                cand = np.nonzero(y_np == c)[0]
-                if cand.size >= need:
-                    idx = cand[:need]
-                    cls = c
-                    break
-            if idx is None:
-                idx = np.arange(min(need, len(y_np)))
-                cls = y_np[idx[0]]
-
-            X_ep = torch.from_numpy(X_np[idx]).float().unsqueeze(0).to(device)   
-            ys   = torch.full((s_sz,), 0, dtype=torch.long, device=device)       
-            logits_probe = model.model_(X_ep, ys.unsqueeze(0))                
-            C_out = int(logits_probe.squeeze(0).size(-1))
-
-
-        if C_out <= 0:
-            raise RuntimeError("Could not infer logits width (C_out).")
-    
-        for param in model.model_.parameters():
-            param.data = param.data.to(device)
-    
-        if peft_config:
-            try:
-                model.model_ = apply_tabular_lora("TabICL", model.model_, peft_config)
-                logger.info("[TuningManager] Applied LoRA adapters to TabICL (pure SFT)")
-            except Exception as e:
-                logger.warning(f"[TuningManager] LoRA failed: {e}. Proceeding with base pure SFT fine-tuning")
-    
-        dataset = TensorDataset(
-            torch.from_numpy(X_train_processed).float(),
-            torch.from_numpy(y_train_processed).long()
-        )
-        dataloader = DataLoader(dataset, batch_size=config["batch_size"], shuffle=True)
-    
-        optimizer = torch.optim.Adam(model.model_.parameters(),
-                                lr=config["learning_rate"],
-                                weight_decay=config["weight_decay"])
-        loss_fn = torch.nn.CrossEntropyLoss()
-    
-
-        total_steps = len(dataloader) * config["epochs"]
-        warmup_steps = len(dataloader) * config["warmup_epochs"]
-    
-        def lr_lambda(current_step):
-            if current_step < warmup_steps:
-                return float(current_step) / float(max(1, warmup_steps))
-            return max(0.0, float(total_steps - current_step) / float(max(1, total_steps - warmup_steps)))
-    
-        scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
-    
-        step = 0
-        for epoch in range(1, config["epochs"] + 1):
-            iterable = dataloader
-            if config["show_progress"]:
-                iterable = tqdm(dataloader, desc=f"Pure SFT Epoch {epoch}", leave=False)
-        
-            epoch_loss = 0
-            for X_batch, y_batch in iterable:
-                X_batch = X_batch.to(device)
-                y_batch = y_batch.to(device)
-
-                mid = X_batch.size(0) // 2
-                X_support, y_support = X_batch[:mid], y_batch[:mid]
-                X_query,   y_query   = X_batch[mid:], y_batch[mid:]
-                X_episode = torch.cat([X_support, X_query], dim=0).unsqueeze(0)
-
-                ys = y_support.squeeze(0).long()
-                yq = y_query.squeeze(0).long()
-
-                supp = torch.unique(ys)
-                # keep at most C_out classes so the head can represent them
-                keep = supp[:C_out]
-
-                # build map only for kept classes; others -> -1 (excluded)
-                yq_m = torch.full_like(yq, -1)
-                ys_m = torch.full_like(ys, -1)
-                for i, c in enumerate(keep):
-                    ys_m[ys == c] = i
-                    yq_m[yq == c] = i
-
-                # prune support rows that were dropped
-                keep_mask = (ys_m >= 0)
-                if not keep_mask.any():
-                    continue
-                ys_m = ys_m[keep_mask]
-                X_support_kept = X_episode[:, :ys.shape[0], :][:, keep_mask, :]
-                X_query_part   = X_episode[:, ys.shape[0]:, :]
-                X_episode = torch.cat([X_support_kept, X_query_part], dim=1)
-
-                # if any query label was excluded, skip this episode (avoids OOB gathers)
-                if (yq_m < 0).any():
-                    continue
-
-                # forward with episodic labels (contiguous, ≤ C_out)
-                optimizer.zero_grad(set_to_none=True)
-                logits = model.model_(X_episode, ys_m.unsqueeze(0))  # [1, Q, <=C_out]
-                logits = logits.squeeze(0)                           # [Q, <=C_out]
-                 # ensure mapping fits the actual head width (in case adapters changed it mid-run)
-                if logits.size(-1) < yq_m.max().item() + 1:
-                    continue  # skip this episode if it exceeds head capacity
-                loss = loss_fn(logits, yq_m)
-
-
-                loss.backward()
-                optimizer.step()
-                scheduler.step()
-            
-                epoch_loss += loss.item()
-                step += 1
-            
-                if config["show_progress"]:
-                    iterable.set_postfix(loss=f"{loss.item():.4f}", lr=f"{scheduler.get_last_lr():.2e}")
-        
-            logger.info(f"[TuningManager] Epoch {epoch}: Avg Loss = {epoch_loss/len(dataloader):.4f}, "
-                   f"LR = {scheduler.get_last_lr():.2e}")
-    
-        logger.warning("[TuningManager] Pure SFT training complete (remember: not recommended for TabICL)")
-
-
-
     def _finetune_mitra(self, model, X_train_processed, y_train_processed, params=None, peft_config=None):
         """
         Performs episodic fine-tuning for in-context models like Mitra (Tab2D).
@@ -3269,12 +3090,6 @@ class TuningManager:
             if isinstance(item, dict):
                 return {k: _move(v, dev) for k, v in item.items()}
             return item
-     
-        def _stratified_split(X, y):
-            y_s = pd.Series(y)
-            if y_s.nunique() > 1 and y_s.value_counts().min() > 1:
-                return train_test_split(X, y, test_size=0.3, stratify=y, random_state=42)
-            return train_test_split(X, y, test_size=0.3, random_state=42)
      
         # Cosine schedule with warmup
         total_steps = None  # computed after first epoch
