@@ -436,6 +436,7 @@ class LimiXPredictor:
                  enable_preprocess_parallel: bool = True,
                  preprocess_num_jobs: int = 16,
                  gpu_ids: List[int] | None = None,
+                 data_cache_dir: str | None = None,
                  **kwargs,
                  ):
         """Functionality: Initialize the predictor: load v2 config, build preprocess pipelines, and load the model.
@@ -467,6 +468,8 @@ class LimiXPredictor:
             preprocess_num_jobs: CPU worker count for parallel preprocess. Default 16.
             gpu_ids: Optional CUDA indices for pipeline-parallel ensemble members.
                 None or length 1 is single-GPU. Length >= 2 spawns a worker pool.
+            data_cache_dir: Optional directory for on-disk preprocess cache when
+                use_data_cache is True. Defaults to a directory in system temp.
             **kwargs: Unknown names are warned and ignored (forward compatibility).
 
         Output:
@@ -474,9 +477,11 @@ class LimiXPredictor:
             GPU H2D happens on the first predict() / member forward.
         """
         warn_unsupported_predictor_kwargs(kwargs)
-        # Initialize the cache manager
-        self.cache_manager = self.CacheManager(cache_dir="/mnt/public/lijiansheng0830cache")
         self.use_data_cache = use_data_cache
+        self.data_cache_dir = data_cache_dir
+        self.cache_manager = (
+            self.CacheManager(cache_dir=data_cache_dir) if use_data_cache else None
+        )
 
         inference_config, inference_pipeline_config = _load_v2_inference_config(inference_config)
         self.model_path = model_path
@@ -536,6 +541,7 @@ class LimiXPredictor:
             "categorical_features_indices": categorical_features_indices,
             "inference_with_DDP": False,
             "use_data_cache": use_data_cache,
+            "data_cache_dir": data_cache_dir,
             "seed": seed,
             "regression_decoder_type": regression_decoder_type,
             "test_batch_mode": test_batch_mode,
@@ -1320,6 +1326,12 @@ class LimiXPredictor:
         return seed
     
 
+    def _get_cache_manager(self):
+        """Return the CacheManager, initializing it lazily when caching is enabled."""
+        if self.cache_manager is None:
+            self.cache_manager = self.CacheManager(cache_dir=self.data_cache_dir)
+        return self.cache_manager
+
     class CacheManager:
         """Functionality: Multi-process-safe on-disk cache manager. File locks prevent duplicate writes.
 
@@ -1330,15 +1342,19 @@ class LimiXPredictor:
             Nested class providing read/write and cached_computation.
         """
         
-        def __init__(self, cache_dir="/mnt/public/infe_cache"):
+        def __init__(self, cache_dir: str | None = None):
             """Functionality: Create the cache directory if it does not exist.
 
             Input:
-                cache_dir: Cache root, default /mnt/public/infe_cache.
+                cache_dir: Cache root; defaults to a subdirectory in system temp.
 
             Output:
                 None.
             """
+            if cache_dir is None:
+                import tempfile
+
+                cache_dir = os.path.join(tempfile.gettempdir(), "limix_cache")
             self.cache_dir = cache_dir
             if not os.path.exists(cache_dir):
                 os.makedirs(cache_dir, exist_ok=True)
@@ -2594,16 +2610,7 @@ class LimiXPredictor:
             tuple[np.ndarray, np.ndarray, np.ndarray]: (transformed x, permuted y, class_permutation).
         """
         extra_seed = id_pipe*self.preprocess_num
-        key = self.cache_manager.generate_cache_key(
-            'cls',
-            id_pipe, 
-            self.inference_pipeline_config[id_pipe], 
-            unique_dataset_name, 
-            self.seeds_hash,
-            extra_seed
-        )
-        key = f"{key}_{self._svd_runtime_cache_signature}"
-        
+
         # Define the compute function
         def compute_xy_cls():
             """Functionality: Actually run classification preprocess steps and permute labels with this member's class permutation.
@@ -2656,8 +2663,18 @@ class LimiXPredictor:
             and not adaptive_svd_pipeline
             and not polynomial_retry_pipeline
         ):
+            cache_manager = self._get_cache_manager()
+            key = cache_manager.generate_cache_key(
+                'cls',
+                id_pipe,
+                self.inference_pipeline_config[id_pipe],
+                unique_dataset_name,
+                self.seeds_hash,
+                extra_seed,
+            )
+            key = f"{key}_{self._svd_runtime_cache_signature}"
             # Run the computation through the cache manager
-            return self.cache_manager.cached_computation(key, compute_xy_cls)
+            return cache_manager.cached_computation(key, compute_xy_cls)
         else :
             return compute_xy_cls()
 
@@ -3084,15 +3101,7 @@ class LimiXPredictor:
             tuple: (transformed x, transformed y, target_transforms list).
         """
         extra_seed = id_pipe*self.preprocess_num
-        key = self.cache_manager.generate_cache_key(
-            'reg',
-            id_pipe, 
-            self.inference_pipeline_config[id_pipe], 
-            unique_dataset_name, 
-            self.seeds_hash,
-            extra_seed
-        )
-        
+
         # Define the compute function
         def compute_xy_reg():
             """Functionality: Actually run regression preprocessing. TargetTransform applies to y; other steps apply to x.
@@ -3121,8 +3130,17 @@ class LimiXPredictor:
             return (x_, y_, target_transforms)
         
         if self.use_data_cache:
+            cache_manager = self._get_cache_manager()
+            key = cache_manager.generate_cache_key(
+                'reg',
+                id_pipe,
+                self.inference_pipeline_config[id_pipe],
+                unique_dataset_name,
+                self.seeds_hash,
+                extra_seed,
+            )
             # Run the computation through the cache manager
-            return self.cache_manager.cached_computation(key, compute_xy_reg)
+            return cache_manager.cached_computation(key, compute_xy_reg)
         else:
             # Run the computation without caching
             return compute_xy_reg()
